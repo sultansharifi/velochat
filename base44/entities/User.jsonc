@@ -1,0 +1,27 @@
+{
+  "name": "User",
+  "type": "object",
+  "properties": {
+    "role": {
+      "type": "string",
+      "enum": [
+        "admin",
+        "user"
+      ],
+      "default": "user"
+    },
+    "app_password": {
+      "type": "string",
+      "title": "App Password"
+    },
+    "profile_setup_done": {
+      "type": "boolean",
+      "title": "Profile Setup Done",
+      "default": false
+    },
+    "display_name": {
+      "type": "string",
+      "title": "Display Name"
+    }
+  }
+}

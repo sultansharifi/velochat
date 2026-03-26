@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
 import ChatSidebar from '../components/chat/ChatSidebar';
 import ChatWindow from '../components/chat/ChatWindow';
+import SetupProfile from '../components/chat/SetupProfile';
+import VerifyPassword from '../components/chat/VerifyPassword';
 import { Loader2 } from 'lucide-react';
 
 export default function ChatApp() {
@@ -10,17 +12,33 @@ export default function ChatApp() {
   const [activeConvId, setActiveConvId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showSidebar, setShowSidebar] = useState(true);
+  const [authState, setAuthState] = useState('loading'); // 'loading' | 'setup' | 'verify' | 'ready'
 
   useEffect(() => {
     async function init() {
       const user = await base44.auth.me();
       setCurrentUser(user);
+
+      if (!user.profile_setup_done) {
+        setAuthState('setup');
+        setLoading(false);
+        return;
+      }
+
+      const verified = sessionStorage.getItem('chat_verified');
+      if (!verified) {
+        setAuthState('verify');
+        setLoading(false);
+        return;
+      }
+
       const convs = await base44.entities.Conversation.filter(
         { participant_emails: user.email },
         '-last_message_time',
         50
       );
       setConversations(convs);
+      setAuthState('ready');
       setLoading(false);
     }
     init();
@@ -55,6 +73,18 @@ export default function ChatApp() {
     setActiveConvId(null);
   };
 
+  const handleSetupComplete = async () => {
+    const user = await base44.auth.me();
+    setCurrentUser(user);
+    const convs = await base44.entities.Conversation.filter(
+      { participant_emails: user.email },
+      '-last_message_time',
+      50
+    );
+    setConversations(convs);
+    setAuthState('ready');
+  };
+
   const activeConversation = conversations.find(c => c.id === activeConvId);
 
   if (loading) {
@@ -65,6 +95,20 @@ export default function ChatApp() {
           <span className="text-sm text-muted-foreground">Loading chats...</span>
         </div>
       </div>
+    );
+  }
+
+  if (authState === 'setup') {
+    return <SetupProfile onComplete={handleSetupComplete} />;
+  }
+
+  if (authState === 'verify') {
+    return (
+      <VerifyPassword
+        userName={currentUser?.display_name || currentUser?.full_name || currentUser?.email}
+        correctPassword={currentUser?.app_password}
+        onVerified={handleSetupComplete}
+      />
     );
   }
 
