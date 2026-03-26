@@ -1,0 +1,35 @@
+import { format } from 'date-fns';
+import { Check, CheckCheck } from 'lucide-react';
+
+export default function MessageBubble({ message, isOwn }) {
+  const time = message.created_date ? format(new Date(message.created_date), 'HH:mm') : '';
+
+  return (
+    <div className={`flex ${isOwn ? 'justify-end' : 'justify-start'} mb-1`}>
+      <div
+        className={`relative max-w-[75%] px-3 py-1.5 rounded-xl shadow-sm ${
+          isOwn
+            ? 'bg-message-out rounded-tr-sm'
+            : 'bg-message-in rounded-tl-sm'
+        }`}
+      >
+        {message.message_type === 'image' && message.file_url && (
+          <img
+            src={message.file_url}
+            alt="Shared"
+            className="rounded-lg max-w-full mb-1"
+          />
+        )}
+        <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words">
+          {message.content}
+        </p>
+        <div className={`flex items-center gap-1 mt-0.5 ${isOwn ? 'justify-end' : 'justify-end'}`}>
+          <span className="text-[10px] text-muted-foreground">{time}</span>
+          {isOwn && (
+            <CheckCheck className="w-3.5 h-3.5 text-primary" />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

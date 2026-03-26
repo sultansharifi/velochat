@@ -1,0 +1,35 @@
+{
+  "name": "Contact",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "title": "Name"
+    },
+    "avatar_url": {
+      "type": "string",
+      "title": "Avatar URL"
+    },
+    "status": {
+      "type": "string",
+      "title": "Status",
+      "enum": [
+        "online",
+        "offline",
+        "recently"
+      ],
+      "default": "offline"
+    },
+    "last_seen": {
+      "type": "string",
+      "title": "Last Seen"
+    },
+    "email": {
+      "type": "string",
+      "title": "Email"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

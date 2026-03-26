@@ -1,0 +1,55 @@
+import { useState, useRef } from 'react';
+import { Send, Paperclip, Smile } from 'lucide-react';
+
+export default function MessageInput({ onSend, disabled }) {
+  const [text, setText] = useState('');
+  const inputRef = useRef(null);
+
+  const handleSend = () => {
+    if (!text.trim() || disabled) return;
+    onSend(text.trim());
+    setText('');
+    inputRef.current?.focus();
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  return (
+    <div className="px-3 py-2 bg-card border-t border-border flex-shrink-0">
+      <div className="flex items-end gap-2 max-w-4xl mx-auto">
+        <button className="p-2 rounded-lg hover:bg-secondary transition-colors flex-shrink-0 mb-0.5">
+          <Smile className="w-5 h-5 text-muted-foreground" />
+        </button>
+        <div className="flex-1 relative">
+          <textarea
+            ref={inputRef}
+            value={text}
+            onChange={e => setText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Message"
+            rows={1}
+            className="w-full resize-none bg-secondary rounded-2xl px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all max-h-32 overflow-y-auto"
+            style={{ minHeight: '40px' }}
+          />
+        </div>
+        <button className="p-2 rounded-lg hover:bg-secondary transition-colors flex-shrink-0 mb-0.5">
+          <Paperclip className="w-5 h-5 text-muted-foreground" />
+        </button>
+        {text.trim() ? (
+          <button
+            onClick={handleSend}
+            disabled={disabled}
+            className="p-2.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 transition-all flex-shrink-0 mb-0.5 shadow-md"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}

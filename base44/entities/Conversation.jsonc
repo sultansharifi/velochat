@@ -1,0 +1,41 @@
+{
+  "name": "Conversation",
+  "type": "object",
+  "properties": {
+    "participant_emails": {
+      "type": "array",
+      "title": "Participant Emails",
+      "items": {
+        "type": "string"
+      }
+    },
+    "participant_names": {
+      "type": "array",
+      "title": "Participant Names",
+      "items": {
+        "type": "string"
+      }
+    },
+    "last_message": {
+      "type": "string",
+      "title": "Last Message"
+    },
+    "last_message_time": {
+      "type": "string",
+      "title": "Last Message Time"
+    },
+    "last_sender_email": {
+      "type": "string",
+      "title": "Last Sender Email"
+    },
+    "unread_count": {
+      "type": "number",
+      "title": "Unread Count",
+      "default": 0
+    }
+  },
+  "required": [
+    "participant_emails",
+    "participant_names"
+  ]
+}

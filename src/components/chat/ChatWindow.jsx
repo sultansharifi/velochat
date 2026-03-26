@@ -1,0 +1,146 @@
+import { useState, useEffect, useRef } from 'react';
+import { base44 } from '@/api/base44Client';
+import ChatHeader from './ChatHeader';
+import MessageBubble from './MessageBubble';
+import MessageInput from './MessageInput';
+import { Loader2 } from 'lucide-react';
+
+export default function ChatWindow({ conversationId, conversation, currentUser, onBack }) {
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const bottomRef = useRef(null);
+
+  useEffect(() => {
+    if (!conversationId) return;
+    setLoading(true);
+    base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
+      .then(setMessages)
+      .finally(() => setLoading(false));
+  }, [conversationId]);
+
+  // Subscribe to new messages
+  useEffect(() => {
+    const unsubscribe = base44.entities.Message.subscribe((event) => {
+      if (event.data?.conversation_id !== conversationId) return;
+      if (event.type === 'create') {
+        setMessages(prev => [...prev, event.data]);
+      } else if (event.type === 'update') {
+        setMessages(prev => prev.map(m => m.id === event.id ? event.data : m));
+      } else if (event.type === 'delete') {
+        setMessages(prev => prev.filter(m => m.id !== event.id));
+      }
+    });
+    return unsubscribe;
+  }, [conversationId]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const handleSend = async (content) => {
+    setSending(true);
+    const msg = await base44.entities.Message.create({
+      conversation_id: conversationId,
+      sender_email: currentUser.email,
+      sender_name: currentUser.full_name || currentUser.email,
+      content,
+      message_type: 'text',
+      read_by: [currentUser.email],
+    });
+
+    setMessages(prev => [...prev, msg]);
+
+    await base44.entities.Conversation.update(conversationId, {
+      last_message: content,
+      last_message_time: new Date().toISOString(),
+      last_sender_email: currentUser.email,
+    });
+
+    setSending(false);
+  };
+
+  if (!conversationId) {
+    return (
+      <div className="h-full flex items-center justify-center bg-secondary/30">
+        <div className="text-center">
+          <div className="w-24 h-24 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" className="text-primary">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </div>
+          <h3 className="text-lg font-semibold text-foreground mb-1">Select a chat</h3>
+          <p className="text-sm text-muted-foreground">Choose a conversation to start messaging</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Group messages by date
+  const groupedMessages = [];
+  let lastDate = '';
+  messages.forEach(msg => {
+    const date = msg.created_date ? new Date(msg.created_date).toLocaleDateString() : '';
+    if (date !== lastDate) {
+      groupedMessages.push({ type: 'date', date });
+      lastDate = date;
+    }
+    groupedMessages.push({ type: 'message', data: msg });
+  });
+
+  return (
+    <div className="h-full flex flex-col bg-background">
+      <ChatHeader
+        conversation={conversation}
+        currentUserEmail={currentUser?.email}
+        onBack={onBack}
+      />
+
+      {/* Messages Area */}
+      <div
+        className="flex-1 overflow-y-auto px-4 py-3"
+        style={{
+          backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%239C92AC\' fill-opacity=\'0.03\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")',
+        }}
+      >
+        <div className="max-w-3xl mx-auto">
+          {loading ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="w-6 h-6 animate-spin text-primary" />
+            </div>
+          ) : (
+            <>
+              {groupedMessages.map((item, idx) => {
+                if (item.type === 'date') {
+                  return (
+                    <div key={`date-${idx}`} className="flex justify-center my-3">
+                      <span className="px-3 py-1 rounded-full bg-secondary/80 text-xs text-muted-foreground font-medium shadow-sm">
+                        {item.date}
+                      </span>
+                    </div>
+                  );
+                }
+                const msg = item.data;
+                return (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    isOwn={msg.sender_email === currentUser?.email}
+                  />
+                );
+              })}
+              {messages.length === 0 && !loading && (
+                <div className="text-center py-12 text-muted-foreground text-sm">
+                  No messages yet. Say hello! 👋
+                </div>
+              )}
+            </>
+          )}
+          <div ref={bottomRef} />
+        </div>
+      </div>
+
+      <MessageInput onSend={handleSend} disabled={sending} />
+    </div>
+  );
+}
