@@ -1,15 +1,15 @@
 import { useState, useRef } from 'react';
-import { Send, Paperclip, Smile } from 'lucide-react';
+import { Send, Paperclip, Smile, Image } from 'lucide-react';
 
-export default function MessageInput({ onSend, disabled }) {
+export default function MessageInput({ onSend, onFileSelect, disabled }) {
   const [text, setText] = useState('');
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
 
-  const handleSend = () => {
-    if (!text.trim() || disabled) return;
-    onSend(text.trim());
-    setText('');
-    inputRef.current?.focus();
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) onFileSelect(file);
+    e.target.value = '';
   };
 
   const handleKeyDown = (e) => {
@@ -37,8 +37,19 @@ export default function MessageInput({ onSend, disabled }) {
             style={{ minHeight: '40px' }}
           />
         </div>
-        <button className="p-2 rounded-lg hover:bg-secondary transition-colors flex-shrink-0 mb-0.5">
-          <Paperclip className="w-5 h-5 text-muted-foreground" />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*,video/*"
+          className="hidden"
+          onChange={handleFileChange}
+        />
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          className="p-2 rounded-lg hover:bg-secondary transition-colors flex-shrink-0 mb-0.5"
+          title="Share image or video"
+        >
+          <Image className="w-5 h-5 text-muted-foreground" />
         </button>
         {text.trim() ? (
           <button

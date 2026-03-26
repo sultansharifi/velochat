@@ -3,12 +3,14 @@ import { base44 } from '@/api/base44Client';
 import ChatHeader from './ChatHeader';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
+import MediaPreview from './MediaPreview';
 import { Loader2 } from 'lucide-react';
 
 export default function ChatWindow({ conversationId, conversation, currentUser, onBack }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [pendingFile, setPendingFile] = useState(null);
   const bottomRef = useRef(null);
 
   useEffect(() => {
@@ -60,6 +62,28 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     setSending(false);
   };
 
+  const handleSendMedia = async (file, caption) => {
+    const isVideo = file.type.startsWith('video/');
+    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const content = caption || (isVideo ? '🎥 Video' : '🖼 Image');
+    const msg = await base44.entities.Message.create({
+      conversation_id: conversationId,
+      sender_email: currentUser.email,
+      sender_name: currentUser.full_name || currentUser.email,
+      content,
+      message_type: isVideo ? 'video' : 'image',
+      file_url,
+      read_by: [currentUser.email],
+    });
+    setMessages(prev => [...prev, msg]);
+    await base44.entities.Conversation.update(conversationId, {
+      last_message: content,
+      last_message_time: new Date().toISOString(),
+      last_sender_email: currentUser.email,
+    });
+    setPendingFile(null);
+  };
+
   if (!conversationId) {
     return (
       <div className="h-full flex items-center justify-center bg-secondary/30">
@@ -89,7 +113,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   });
 
   return (
-    <div className="h-full flex flex-col bg-background">
+    <div className="h-full flex flex-col bg-background relative">
       <ChatHeader
         conversation={conversation}
         currentUserEmail={currentUser?.email}
@@ -140,7 +164,15 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         </div>
       </div>
 
-      <MessageInput onSend={handleSend} disabled={sending} />
+      <MessageInput onSend={handleSend} onFileSelect={setPendingFile} disabled={sending} />
+
+      {pendingFile && (
+        <MediaPreview
+          file={pendingFile}
+          onSend={handleSendMedia}
+          onCancel={() => setPendingFile(null)}
+        />
+      )}
     </div>
   );
 }

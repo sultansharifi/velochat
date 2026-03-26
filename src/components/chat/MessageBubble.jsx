@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { format } from 'date-fns';
-import { Check, CheckCheck } from 'lucide-react';
+import { Check, CheckCheck, Play } from 'lucide-react';
 
 export default function MessageBubble({ message, isOwn }) {
   const time = message.created_date ? format(new Date(message.created_date), 'HH:mm') : '';
@@ -14,10 +15,21 @@ export default function MessageBubble({ message, isOwn }) {
         }`}
       >
         {message.message_type === 'image' && message.file_url && (
-          <img
+          <a href={message.file_url} target="_blank" rel="noopener noreferrer">
+            <img
+              src={message.file_url}
+              alt="Shared image"
+              className="rounded-lg max-w-full mb-1 cursor-pointer hover:opacity-90 transition-opacity"
+              style={{ maxHeight: '300px', objectFit: 'cover' }}
+            />
+          </a>
+        )}
+        {message.message_type === 'video' && message.file_url && (
+          <video
             src={message.file_url}
-            alt="Shared"
+            controls
             className="rounded-lg max-w-full mb-1"
+            style={{ maxHeight: '300px' }}
           />
         )}
         <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words">
