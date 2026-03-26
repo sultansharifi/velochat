@@ -4,6 +4,8 @@ import ChatHeader from './ChatHeader';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 import MediaPreview from './MediaPreview';
+import CallModal from './CallModal';
+import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
 
 export default function ChatWindow({ conversationId, conversation, currentUser, onBack }) {
@@ -11,6 +13,8 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [pendingFile, setPendingFile] = useState(null);
+  const [activeCall, setActiveCall] = useState(null); // null | 'voice' | 'video'
+  const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const bottomRef = useRef(null);
 
   useEffect(() => {
@@ -84,6 +88,31 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     setPendingFile(null);
   };
 
+  const handleSendVoice = async (file, duration) => {
+    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const content = `🎤 Voice message (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')})`;
+    const msg = await base44.entities.Message.create({
+      conversation_id: conversationId,
+      sender_email: currentUser.email,
+      sender_name: currentUser.full_name || currentUser.email,
+      content,
+      message_type: 'audio',
+      file_url,
+      read_by: [currentUser.email],
+    });
+    setMessages(prev => [...prev, msg]);
+    await base44.entities.Conversation.update(conversationId, {
+      last_message: content,
+      last_message_time: new Date().toISOString(),
+      last_sender_email: currentUser.email,
+    });
+    setShowVoiceRecorder(false);
+  };
+
+  const contactName = conversation?.participant_names?.find((_, i) =>
+    conversation?.participant_emails?.[i] !== currentUser?.email
+  ) || conversation?.participant_names?.[0] || 'Unknown';
+
   if (!conversationId) {
     return (
       <div className="h-full flex items-center justify-center bg-secondary/30">
@@ -118,6 +147,8 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         conversation={conversation}
         currentUserEmail={currentUser?.email}
         onBack={onBack}
+        onVoiceCall={() => setActiveCall('voice')}
+        onVideoCall={() => setActiveCall('video')}
       />
 
       {/* Messages Area */}
@@ -164,13 +195,41 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         </div>
       </div>
 
-      <MessageInput onSend={handleSend} onFileSelect={setPendingFile} disabled={sending} />
+      {showVoiceRecorder ? (
+        <div className="px-3 py-2 bg-card border-t border-border">
+          <VoiceRecorder
+            onSend={handleSendVoice}
+            onCancel={() => setShowVoiceRecorder(false)}
+          />
+        </div>
+      ) : (
+        <div className="flex items-end gap-1 pr-2">
+          <div className="flex-1">
+            <MessageInput onSend={handleSend} onFileSelect={setPendingFile} disabled={sending} />
+          </div>
+          <button
+            onClick={() => setShowVoiceRecorder(true)}
+            className="p-2.5 rounded-full bg-secondary text-muted-foreground hover:bg-secondary/80 transition-colors mb-2 flex-shrink-0"
+            title="Send voice message"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          </button>
+        </div>
+      )}
 
       {pendingFile && (
         <MediaPreview
           file={pendingFile}
           onSend={handleSendMedia}
           onCancel={() => setPendingFile(null)}
+        />
+      )}
+
+      {activeCall && (
+        <CallModal
+          type={activeCall}
+          contactName={contactName}
+          onEnd={() => setActiveCall(null)}
         />
       )}
     </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { format } from 'date-fns';
-import { Check, CheckCheck, Play } from 'lucide-react';
+import { Check, CheckCheck, Play, Mic } from 'lucide-react';
 
 export default function MessageBubble({ message, isOwn }) {
   const time = message.created_date ? format(new Date(message.created_date), 'HH:mm') : '';
@@ -31,6 +31,12 @@ export default function MessageBubble({ message, isOwn }) {
             className="rounded-lg max-w-full mb-1"
             style={{ maxHeight: '300px' }}
           />
+        )}
+        {message.message_type === 'audio' && message.file_url && (
+          <div className="flex items-center gap-2 mb-1">
+            <Mic className="w-4 h-4 text-primary flex-shrink-0" />
+            <audio src={message.file_url} controls className="h-8" style={{ maxWidth: '200px' }} />
+          </div>
         )}
         <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words">
           {message.content}

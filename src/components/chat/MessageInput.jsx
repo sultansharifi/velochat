@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
-import { Send, Paperclip, Smile, Image } from 'lucide-react';
+import { Send, Smile, Image, Mic } from 'lucide-react';
 
-export default function MessageInput({ onSend, onFileSelect, disabled }) {
+export default function MessageInput({ onSend, onFileSelect, onStartVoice, disabled }) {
   const [text, setText] = useState('');
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -51,6 +51,7 @@ export default function MessageInput({ onSend, onFileSelect, disabled }) {
         >
           <Image className="w-5 h-5 text-muted-foreground" />
         </button>
+
         {text.trim() ? (
           <button
             onClick={handleSend}
