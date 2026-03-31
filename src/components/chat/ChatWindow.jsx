@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { motion, useMotionValue, animate } from 'framer-motion';
 import { base44 } from '@/api/base44Client';
 import ChatHeader from './ChatHeader';
 import MessageBubble from './MessageBubble';
@@ -15,14 +16,12 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const [pendingFile, setPendingFile] = useState(null);
   const [activeCall, setActiveCall] = useState(null); // null | 'voice' | 'video'
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const bottomRef = useRef(null);
+  const pullY = useMotionValue(0);
 
   useEffect(() => {
-    if (!conversationId) return;
-    setLoading(true);
-    base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
-      .then(setMessages)
-      .finally(() => setLoading(false));
+    loadMessages();
   }, [conversationId]);
 
   // Subscribe to new messages
@@ -128,6 +127,22 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     conversation?.participant_emails?.[i] !== currentUser?.email
   ) || conversation?.participant_names?.[0] || 'Unknown';
 
+  const loadMessages = () => {
+    if (!conversationId) return;
+    setLoading(true);
+    base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
+      .then(setMessages)
+      .finally(() => setLoading(false));
+  };
+
+  const handlePullRefresh = async () => {
+    setRefreshing(true);
+    await base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
+      .then(setMessages);
+    setRefreshing(false);
+    animate(pullY, 0, { type: 'spring', stiffness: 300, damping: 30 });
+  };
+
   if (!conversationId) {
     return (
       <div className="h-full flex items-center justify-center bg-secondary/30">
@@ -166,12 +181,22 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         onVideoCall={() => setActiveCall('video')}
       />
 
-      {/* Messages Area */}
-      <div
+      {/* Messages Area — pull-to-refresh */}
+      <motion.div
         className="flex-1 overflow-y-auto px-4 py-3"
         style={{
           backgroundImage: 'url("data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'%239C92AC\' fill-opacity=\'0.03\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          y: pullY,
         }}
+        drag="y"
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0.3, bottom: 0 }}
+        onDragEnd={async () => {
+          if (pullY.get() > 55) await handlePullRefresh();
+          else animate(pullY, 0, { type: 'spring', stiffness: 300, damping: 30 });
+        }}
+        dragDirectionLock
       >
         <div className="max-w-3xl mx-auto">
           {loading ? (
@@ -208,7 +233,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
           )}
           <div ref={bottomRef} />
         </div>
-      </div>
+      </motion.div>
 
       {showVoiceRecorder ? (
         <div className="px-3 py-2 bg-card border-t border-border">

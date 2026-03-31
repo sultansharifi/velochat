@@ -65,6 +65,16 @@ export default function ChatApp() {
     return unsubscribe;
   }, []);
 
+  const handleRefresh = async () => {
+    if (!currentUser) return;
+    const convs = await base44.entities.Conversation.filter(
+      { participant_emails: currentUser.email },
+      '-last_message_time',
+      50
+    );
+    setConversations(convs);
+  };
+
   const handleSelectConversation = (id) => {
     navigate(`/chat/${id}`);
   };
@@ -119,6 +129,7 @@ export default function ChatApp() {
           activeId={activeConvId}
           onSelect={handleSelectConversation}
           currentUser={currentUser}
+          onRefresh={handleRefresh}
         />
       </div>
 
