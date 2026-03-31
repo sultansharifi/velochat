@@ -35,6 +35,7 @@ const AuthenticatedApp = () => {
   return (
     <Routes>
       <Route path="/" element={<ChatApp />} />
+      <Route path="/chat/:id" element={<ChatApp />} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   );

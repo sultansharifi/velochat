@@ -9,6 +9,17 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Sync dark mode with OS preference
+      (function() {
+        function applyTheme(dark) {
+          document.documentElement.classList.toggle('dark', dark);
+        }
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        applyTheme(mq.matches);
+        mq.addEventListener('change', function(e) { applyTheme(e.matches); });
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

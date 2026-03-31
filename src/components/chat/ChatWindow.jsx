@@ -46,6 +46,20 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
 
   const handleSend = async (content) => {
     setSending(true);
+    // Optimistic UI — show message immediately
+    const tempId = `temp-${Date.now()}`;
+    const optimistic = {
+      id: tempId,
+      conversation_id: conversationId,
+      sender_email: currentUser.email,
+      sender_name: currentUser.full_name || currentUser.email,
+      content,
+      message_type: 'text',
+      read_by: [currentUser.email],
+      created_date: new Date().toISOString(),
+    };
+    setMessages(prev => [...prev, optimistic]);
+
     const msg = await base44.entities.Message.create({
       conversation_id: conversationId,
       sender_email: currentUser.email,
@@ -55,7 +69,8 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       read_by: [currentUser.email],
     });
 
-    setMessages(prev => [...prev, msg]);
+    // Replace optimistic message with real one
+    setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
 
     await base44.entities.Conversation.update(conversationId, {
       last_message: content,

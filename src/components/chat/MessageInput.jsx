@@ -12,6 +12,12 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
     e.target.value = '';
   };
 
+  const handleSend = () => {
+    if (!text.trim()) return;
+    onSend(text.trim());
+    setText('');
+  };
+
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
