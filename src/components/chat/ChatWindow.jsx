@@ -14,9 +14,8 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [pendingFile, setPendingFile] = useState(null);
-  const [activeCall, setActiveCall] = useState(null); // null | 'voice' | 'video'
+  const [activeCall, setActiveCall] = useState(null);
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const bottomRef = useRef(null);
   const pullY = useMotionValue(0);
 
@@ -24,16 +23,15 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     loadMessages();
   }, [conversationId]);
 
-  // Subscribe to new messages
+  // Subscribe to real-time message updates
   useEffect(() => {
     const unsubscribe = base44.entities.Message.subscribe((event) => {
       if (event.data?.conversation_id !== conversationId) return;
       if (event.type === 'create') {
         setMessages(prev => {
-          // Avoid duplicates — replace optimistic temp OR skip if already exists
-          const exists = prev.some(m => m.id === event.data.id);
-          if (exists) return prev;
-          // Replace optimistic message (temp-*) if same sender+content
+          // Skip if already exists (real message)
+          if (prev.some(m => m.id === event.data.id)) return prev;
+          // Replace matching optimistic temp message
           const tempIdx = prev.findIndex(m =>
             m.id?.startsWith('temp-') &&
             m.sender_email === event.data.sender_email &&
@@ -46,10 +44,26 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
           }
           return [...prev, event.data];
         });
+      } else if (event.type === 'update') {
+        setMessages(prev => prev.map(m => m.id === event.id ? event.data : m));
+      } else if (event.type === 'delete') {
+        setMessages(prev => prev.filter(m => m.id !== event.id));
+      }
+    });
+    return unsubscribe;
+  }, [conversationId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  const loadMessages = () => {
+    if (!conversationId) return;
+    setLoading(true);
+    base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
+      .then(setMessages)
+      .finally(() => setLoading(false));
+  };
 
   const handleSend = async (content) => {
     setSending(true);
@@ -75,7 +89,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       read_by: [currentUser.email],
     });
 
-    // Replace optimistic message with real one (subscription dedup handles the rest)
+    // Replace optimistic with real (subscription dedup handles the rest)
     setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
 
     await base44.entities.Conversation.update(conversationId, {
@@ -130,25 +144,17 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     setShowVoiceRecorder(false);
   };
 
-  const contactName = conversation?.participant_names?.find((_, i) =>
-    conversation?.participant_emails?.[i] !== currentUser?.email
-  ) || conversation?.participant_names?.[0] || 'Unknown';
-
-  const loadMessages = () => {
-    if (!conversationId) return;
-    setLoading(true);
-    base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
-      .then(setMessages)
-      .finally(() => setLoading(false));
-  };
-
   const handlePullRefresh = async () => {
-    setRefreshing(true);
     await base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
       .then(setMessages);
-    setRefreshing(false);
     animate(pullY, 0, { type: 'spring', stiffness: 300, damping: 30 });
   };
+
+  const contactName = conversation?.is_group
+    ? (conversation.group_name || 'Group')
+    : (conversation?.participant_names?.find((_, i) =>
+        conversation?.participant_emails?.[i] !== currentUser?.email
+      ) || conversation?.participant_names?.[0] || 'Unknown');
 
   if (!conversationId) {
     return (
@@ -188,7 +194,6 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         onVideoCall={() => setActiveCall('video')}
       />
 
-      {/* Messages Area — pull-to-refresh */}
       <motion.div
         className="flex-1 overflow-y-auto px-4 py-3"
         style={{
