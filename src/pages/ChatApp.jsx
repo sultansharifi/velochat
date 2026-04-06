@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
 import { base44 } from '@/api/base44Client';
-import ChatSidebar from '../components/chat/ChatSidebar';
-import ChatWindow from '../components/chat/ChatWindow';
 import SetupProfile from '../components/chat/SetupProfile';
 import VerifyPassword from '../components/chat/VerifyPassword';
+import WelcomeScreen from '../components/chat/WelcomeScreen';
+import BottomNav from '../components/chat/BottomNav';
+import ChatsTab from './tabs/ChatsTab';
+import ContactsTab from './tabs/ContactsTab';
+import CallsTab from './tabs/CallsTab';
+import SettingsTab from './tabs/SettingsTab';
 import { Loader2 } from 'lucide-react';
 
 export default function ChatApp() {
@@ -16,6 +19,7 @@ export default function ChatApp() {
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [authState, setAuthState] = useState('loading');
+  const [activeTab, setActiveTab] = useState('chats');
 
   useEffect(() => {
     async function init() {
@@ -44,7 +48,10 @@ export default function ChatApp() {
       setAuthState('ready');
       setLoading(false);
     }
-    init();
+    init().catch(() => {
+      setAuthState('unauthenticated');
+      setLoading(false);
+    });
   }, []);
 
   useEffect(() => {
@@ -76,12 +83,11 @@ export default function ChatApp() {
   };
 
   const handleSelectConversation = (id) => {
+    setActiveTab('chats');
     navigate(`/chat/${id}`);
   };
 
-  const handleBack = () => {
-    navigate('/');
-  };
+  const handleBack = () => navigate('/');
 
   const handleSetupComplete = async () => {
     const user = await base44.auth.me();
@@ -95,20 +101,20 @@ export default function ChatApp() {
     setAuthState('ready');
   };
 
-  const activeConversation = conversations.find(c => c.id === activeConvId);
-  const isMobile = window.innerWidth < 768;
+  const totalUnread = conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0);
 
   if (loading) {
     return (
       <div className="h-screen flex items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
-          <span className="text-sm text-muted-foreground">Loading chats...</span>
+          <span className="text-sm text-muted-foreground">Loading...</span>
         </div>
       </div>
     );
   }
 
+  if (authState === 'unauthenticated') return <WelcomeScreen />;
   if (authState === 'setup') return <SetupProfile onComplete={handleSetupComplete} />;
   if (authState === 'verify') {
     return (
@@ -121,57 +127,46 @@ export default function ChatApp() {
   }
 
   return (
-    <div className="h-screen flex bg-background overflow-hidden" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      {/* Sidebar — always visible on desktop, hidden on mobile when chat is open */}
-      <div className={`w-full md:w-[380px] lg:w-[420px] flex-shrink-0 h-full ${activeConvId ? 'hidden md:block' : 'block'}`}>
-        <ChatSidebar
-          conversations={conversations}
-          activeId={activeConvId}
-          onSelect={handleSelectConversation}
-          currentUser={currentUser}
-          onRefresh={handleRefresh}
-        />
+    <div
+      className="h-screen flex flex-col bg-background overflow-hidden"
+      style={{ paddingTop: 'env(safe-area-inset-top)' }}
+    >
+      {/* Main content area */}
+      <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+        {activeTab === 'chats' && (
+          <ChatsTab
+            conversations={conversations}
+            activeConvId={activeConvId}
+            currentUser={currentUser}
+            onSelect={handleSelectConversation}
+            onBack={handleBack}
+            onRefresh={handleRefresh}
+          />
+        )}
+        {activeTab === 'contacts' && (
+          <ContactsTab
+            currentUser={currentUser}
+            conversations={conversations}
+            onOpenChat={(id) => { handleSelectConversation(id); }}
+          />
+        )}
+        {activeTab === 'calls' && (
+          <CallsTab currentUser={currentUser} />
+        )}
+        {activeTab === 'settings' && (
+          <SettingsTab currentUser={currentUser} onTabChange={setActiveTab} />
+        )}
       </div>
 
-      {/* Chat Window */}
-      <div className={`flex-1 h-full relative overflow-hidden ${activeConvId ? 'block' : 'hidden md:block'}`}>
-        <AnimatePresence mode="wait">
-          {activeConvId ? (
-            <motion.div
-              key={activeConvId}
-              className="absolute inset-0"
-              initial={isMobile ? { x: '100%' } : { opacity: 0 }}
-              animate={isMobile ? { x: 0 } : { opacity: 1 }}
-              exit={isMobile ? { x: '100%' } : { opacity: 0 }}
-              transition={{ type: 'tween', duration: 0.22 }}
-            >
-              <ChatWindow
-                conversationId={activeConvId}
-                conversation={activeConversation}
-                currentUser={currentUser}
-                onBack={handleBack}
-              />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="empty"
-              className="absolute inset-0 flex items-center justify-center bg-secondary/30"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-            >
-              <div className="text-center">
-                <div className="w-24 h-24 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
-                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" className="text-primary">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                  </svg>
-                </div>
-                <h3 className="text-lg font-semibold text-foreground mb-1">Select a chat</h3>
-                <p className="text-sm text-muted-foreground">Choose a conversation to start messaging</p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+      {/* Bottom navigation */}
+      <BottomNav
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          if (tab !== 'chats') navigate('/');
+        }}
+        unreadCount={totalUnread}
+      />
     </div>
   );
 }
