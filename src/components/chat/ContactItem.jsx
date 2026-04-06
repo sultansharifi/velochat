@@ -26,9 +26,12 @@ function getAvatarColor(name) {
 }
 
 export default function ContactItem({ conversation, isActive, onClick, currentUserEmail }) {
-  const otherName = conversation.participant_names?.find((_, i) =>
-    conversation.participant_emails?.[i] !== currentUserEmail
-  ) || conversation.participant_names?.[0] || 'Unknown';
+  const isGroup = conversation.is_group;
+  const otherName = isGroup
+    ? (conversation.group_name || 'Group')
+    : (conversation.participant_names?.find((_, i) =>
+        conversation.participant_emails?.[i] !== currentUserEmail
+      ) || conversation.participant_names?.[0] || 'Unknown');
 
   const isLastFromMe = conversation.last_sender_email === currentUserEmail;
   const hasUnread = conversation.unread_count > 0;
@@ -41,10 +44,14 @@ export default function ContactItem({ conversation, isActive, onClick, currentUs
       }`}
     >
       <div className="relative flex-shrink-0">
-        <div className={`w-12 h-12 rounded-full flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
-          {getInitials(otherName)}
-        </div>
-        <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-telegram-green border-2 border-card" />
+        {isGroup && conversation.group_photo ? (
+          <img src={conversation.group_photo} alt={otherName} className="w-12 h-12 rounded-full object-cover" />
+        ) : (
+          <div className={`w-12 h-12 rounded-full flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
+            {getInitials(otherName)}
+          </div>
+        )}
+        {!isGroup && <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-telegram-green border-2 border-card" />}
       </div>
       <div className="flex-1 min-w-0 text-left">
         <div className="flex items-center justify-between">

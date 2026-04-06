@@ -32,6 +32,27 @@
       "type": "number",
       "title": "Unread Count",
       "default": 0
+    },
+    "is_group": {
+      "type": "boolean",
+      "title": "Is Group",
+      "default": false
+    },
+    "group_name": {
+      "type": "string",
+      "title": "Group Name"
+    },
+    "group_photo": {
+      "type": "string",
+      "title": "Group Photo URL"
+    },
+    "group_admin_email": {
+      "type": "string",
+      "title": "Group Admin Email"
+    },
+    "invite_link": {
+      "type": "string",
+      "title": "Invite Link"
     }
   },
   "required": [

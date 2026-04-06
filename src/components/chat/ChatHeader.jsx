@@ -18,9 +18,13 @@ function getInitials(name) {
 }
 
 export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall }) {
-  const otherName = conversation?.participant_names?.find((_, i) =>
-    conversation.participant_emails?.[i] !== currentUserEmail
-  ) || conversation?.participant_names?.[0] || 'Unknown';
+  const isGroup = conversation?.is_group;
+  const otherName = isGroup
+    ? (conversation.group_name || 'Group')
+    : (conversation?.participant_names?.find((_, i) =>
+        conversation.participant_emails?.[i] !== currentUserEmail
+      ) || conversation?.participant_names?.[0] || 'Unknown');
+  const memberCount = isGroup ? conversation?.participant_emails?.length : null;
 
   return (
     <div className="h-14 px-2 flex items-center gap-2 bg-card border-b border-border flex-shrink-0">
@@ -32,15 +36,22 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
       </button>
 
       <div className="relative flex-shrink-0">
-        <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
-          {getInitials(otherName)}
-        </div>
-        <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-telegram-green border-2 border-card" />
+        {isGroup && conversation?.group_photo ? (
+          <img src={conversation.group_photo} alt={otherName} className="w-10 h-10 rounded-full object-cover" />
+        ) : (
+          <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
+            {getInitials(otherName)}
+          </div>
+        )}
+        {!isGroup && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-telegram-green border-2 border-card" />}
       </div>
 
       <div className="flex-1 min-w-0">
         <h2 className="font-semibold text-sm text-foreground truncate leading-tight">{otherName}</h2>
-        <p className="text-xs text-telegram-green font-medium">online</p>
+        {isGroup
+          ? <p className="text-xs text-muted-foreground">{memberCount} members</p>
+          : <p className="text-xs text-telegram-green font-medium">online</p>
+        }
       </div>
 
       <div className="flex items-center">
