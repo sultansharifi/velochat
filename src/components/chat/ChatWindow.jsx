@@ -29,15 +29,23 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     const unsubscribe = base44.entities.Message.subscribe((event) => {
       if (event.data?.conversation_id !== conversationId) return;
       if (event.type === 'create') {
-        setMessages(prev => [...prev, event.data]);
-      } else if (event.type === 'update') {
-        setMessages(prev => prev.map(m => m.id === event.id ? event.data : m));
-      } else if (event.type === 'delete') {
-        setMessages(prev => prev.filter(m => m.id !== event.id));
-      }
-    });
-    return unsubscribe;
-  }, [conversationId]);
+        setMessages(prev => {
+          // Avoid duplicates — replace optimistic temp OR skip if already exists
+          const exists = prev.some(m => m.id === event.data.id);
+          if (exists) return prev;
+          // Replace optimistic message (temp-*) if same sender+content
+          const tempIdx = prev.findIndex(m =>
+            m.id?.startsWith('temp-') &&
+            m.sender_email === event.data.sender_email &&
+            m.content === event.data.content
+          );
+          if (tempIdx !== -1) {
+            const next = [...prev];
+            next[tempIdx] = event.data;
+            return next;
+          }
+          return [...prev, event.data];
+        });
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -45,7 +53,6 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
 
   const handleSend = async (content) => {
     setSending(true);
-    // Optimistic UI — show message immediately
     const tempId = `temp-${Date.now()}`;
     const optimistic = {
       id: tempId,
@@ -68,7 +75,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       read_by: [currentUser.email],
     });
 
-    // Replace optimistic message with real one
+    // Replace optimistic message with real one (subscription dedup handles the rest)
     setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
 
     await base44.entities.Conversation.update(conversationId, {
