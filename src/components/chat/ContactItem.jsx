@@ -26,36 +26,40 @@ function getAvatarColor(name) {
 }
 
 export default function ContactItem({ conversation, isActive, onClick, currentUserEmail }) {
-  const otherName = conversation.participant_names?.find((_, i) => 
+  const otherName = conversation.participant_names?.find((_, i) =>
     conversation.participant_emails?.[i] !== currentUserEmail
   ) || conversation.participant_names?.[0] || 'Unknown';
 
   const isLastFromMe = conversation.last_sender_email === currentUserEmail;
+  const hasUnread = conversation.unread_count > 0;
 
   return (
     <button
       onClick={onClick}
       className={`w-full flex items-center gap-3 px-4 py-3 transition-colors hover:bg-secondary/60 ${
-        isActive ? 'bg-primary/10' : ''
+        isActive ? 'bg-primary/10 border-l-2 border-primary' : ''
       }`}
     >
-      <div className={`w-12 h-12 rounded-full flex-shrink-0 flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
-        {getInitials(otherName)}
+      <div className="relative flex-shrink-0">
+        <div className={`w-12 h-12 rounded-full flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
+          {getInitials(otherName)}
+        </div>
+        <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-telegram-green border-2 border-card" />
       </div>
       <div className="flex-1 min-w-0 text-left">
         <div className="flex items-center justify-between">
-          <span className="font-semibold text-sm truncate text-foreground">{otherName}</span>
-          <span className="text-xs text-muted-foreground flex-shrink-0 ml-2">
+          <span className={`text-sm truncate ${hasUnread ? 'font-bold text-foreground' : 'font-semibold text-foreground'}`}>{otherName}</span>
+          <span className={`text-xs flex-shrink-0 ml-2 ${hasUnread ? 'text-primary font-semibold' : 'text-muted-foreground'}`}>
             {formatTime(conversation.last_message_time)}
           </span>
         </div>
         <div className="flex items-center justify-between mt-0.5">
-          <p className="text-sm text-muted-foreground truncate">
-            {isLastFromMe && <span className="text-primary">You: </span>}
+          <p className={`text-sm truncate ${hasUnread ? 'text-foreground font-medium' : 'text-muted-foreground'}`}>
+            {isLastFromMe && <span className="text-primary text-xs">You: </span>}
             {conversation.last_message || 'No messages yet'}
           </p>
-          {conversation.unread_count > 0 && (
-            <span className="bg-telegram-blue text-white text-xs font-medium rounded-full min-w-[20px] h-5 flex items-center justify-center px-1.5 flex-shrink-0 ml-2">
+          {hasUnread && (
+            <span className="bg-primary text-primary-foreground text-xs font-bold rounded-full min-w-[20px] h-5 flex items-center justify-center px-1.5 flex-shrink-0 ml-2">
               {conversation.unread_count}
             </span>
           )}

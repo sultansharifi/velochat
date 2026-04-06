@@ -18,39 +18,42 @@ function getInitials(name) {
 }
 
 export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall }) {
-  const otherName = conversation?.participant_names?.find((_, i) => 
+  const otherName = conversation?.participant_names?.find((_, i) =>
     conversation.participant_emails?.[i] !== currentUserEmail
   ) || conversation?.participant_names?.[0] || 'Unknown';
 
   return (
-    <div className="h-14 px-3 flex items-center gap-3 bg-card border-b border-border flex-shrink-0">
+    <div className="h-14 px-2 flex items-center gap-2 bg-card border-b border-border flex-shrink-0">
       <button
         onClick={onBack}
-        className="p-1.5 rounded-lg hover:bg-secondary transition-colors md:hidden"
+        className="p-2 rounded-full hover:bg-secondary transition-colors md:hidden flex-shrink-0"
       >
         <ArrowLeft className="w-5 h-5 text-foreground" />
       </button>
 
-      <div className={`w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
-        {getInitials(otherName)}
+      <div className="relative flex-shrink-0">
+        <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
+          {getInitials(otherName)}
+        </div>
+        <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-telegram-green border-2 border-card" />
       </div>
 
       <div className="flex-1 min-w-0">
-        <h2 className="font-semibold text-sm text-foreground truncate">{otherName}</h2>
-        <p className="text-xs text-muted-foreground">last seen recently</p>
+        <h2 className="font-semibold text-sm text-foreground truncate leading-tight">{otherName}</h2>
+        <p className="text-xs text-telegram-green font-medium">online</p>
       </div>
 
-      <div className="flex items-center gap-1">
-        <button className="p-2 rounded-lg hover:bg-secondary transition-colors">
+      <div className="flex items-center">
+        <button className="p-2 rounded-full hover:bg-secondary transition-colors" title="Search">
           <Search className="w-5 h-5 text-muted-foreground" />
         </button>
-        <button onClick={onVoiceCall} className="p-2 rounded-lg hover:bg-secondary transition-colors">
+        <button onClick={onVoiceCall} className="p-2 rounded-full hover:bg-secondary transition-colors" title="Voice call">
           <Phone className="w-5 h-5 text-muted-foreground" />
         </button>
-        <button onClick={onVideoCall} className="p-2 rounded-lg hover:bg-secondary transition-colors">
+        <button onClick={onVideoCall} className="p-2 rounded-full hover:bg-secondary transition-colors" title="Video call">
           <Video className="w-5 h-5 text-muted-foreground" />
         </button>
-        <button className="p-2 rounded-lg hover:bg-secondary transition-colors">
+        <button className="p-2 rounded-full hover:bg-secondary transition-colors" title="More">
           <MoreVertical className="w-5 h-5 text-muted-foreground" />
         </button>
       </div>

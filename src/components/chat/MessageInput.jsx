@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Send, Smile, Image, Mic } from 'lucide-react';
+import { Send, Smile, Paperclip, Mic } from 'lucide-react';
 
 export default function MessageInput({ onSend, onFileSelect, onStartVoice, disabled }) {
   const [text, setText] = useState('');
@@ -16,6 +16,7 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
     if (!text.trim()) return;
     onSend(text.trim());
     setText('');
+    inputRef.current?.focus();
   };
 
   const handleKeyDown = (e) => {
@@ -26,11 +27,12 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
   };
 
   return (
-    <div className="px-3 py-2 bg-card border-t border-border flex-shrink-0">
-      <div className="flex items-end gap-2 max-w-4xl mx-auto">
-        <button className="p-2 rounded-lg hover:bg-secondary transition-colors flex-shrink-0 mb-0.5">
+    <div className="px-2 py-2 bg-card border-t border-border flex-shrink-0">
+      <div className="flex items-end gap-1 max-w-4xl mx-auto">
+        <button className="p-2 rounded-full hover:bg-secondary transition-colors flex-shrink-0 mb-0.5" title="Emoji">
           <Smile className="w-5 h-5 text-muted-foreground" />
         </button>
+
         <div className="flex-1 relative">
           <textarea
             ref={inputRef}
@@ -39,10 +41,11 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
             onKeyDown={handleKeyDown}
             placeholder="Message"
             rows={1}
-            className="w-full resize-none bg-secondary rounded-2xl px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all max-h-32 overflow-y-auto"
-            style={{ minHeight: '40px' }}
+            className="w-full resize-none bg-secondary rounded-3xl px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all max-h-32 overflow-y-auto"
+            style={{ minHeight: '42px' }}
           />
         </div>
+
         <input
           ref={fileInputRef}
           type="file"
@@ -52,21 +55,29 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
         />
         <button
           onClick={() => fileInputRef.current?.click()}
-          className="p-2 rounded-lg hover:bg-secondary transition-colors flex-shrink-0 mb-0.5"
-          title="Share image or video"
+          className="p-2 rounded-full hover:bg-secondary transition-colors flex-shrink-0 mb-0.5"
+          title="Attach file"
         >
-          <Image className="w-5 h-5 text-muted-foreground" />
+          <Paperclip className="w-5 h-5 text-muted-foreground" />
         </button>
 
         {text.trim() ? (
           <button
             onClick={handleSend}
             disabled={disabled}
-            className="p-2.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 transition-all flex-shrink-0 mb-0.5 shadow-md"
+            className="p-2.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 transition-all flex-shrink-0 mb-0.5 shadow-md"
           >
             <Send className="w-4 h-4" />
           </button>
-        ) : null}
+        ) : (
+          <button
+            onClick={onStartVoice}
+            className="p-2.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 transition-all flex-shrink-0 mb-0.5 shadow-md"
+            title="Voice message"
+          >
+            <Mic className="w-4 h-4" />
+          </button>
+        )}
       </div>
     </div>
   );

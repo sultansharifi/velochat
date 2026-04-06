@@ -1,5 +1,5 @@
-import { useState, useRef } from 'react';
-import { Search, Menu, Plus, Trash2, X, MessageCircle, Settings } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { Search, Menu, Plus, Trash2, X, MessageCircle, Settings, Moon, Sun } from 'lucide-react';
 import { motion, useMotionValue, useTransform, animate } from 'framer-motion';
 import { base44 } from '@/api/base44Client';
 import ContactItem from './ContactItem';
@@ -23,7 +23,14 @@ export default function ChatSidebar({ conversations, activeId, onSelect, current
   const [showNewChat, setShowNewChat] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [activeTab, setActiveTab] = useState('chats'); // mobile tabs: 'chats' | 'settings'
+  const [activeTab, setActiveTab] = useState('chats');
+  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
+
+  const toggleDark = () => {
+    const next = !isDark;
+    setIsDark(next);
+    document.documentElement.classList.toggle('dark', next);
+  };; // mobile tabs: 'chats' | 'settings'
   const [refreshing, setRefreshing] = useState(false);
 
   const pullY = useMotionValue(0);
@@ -63,6 +70,19 @@ export default function ChatSidebar({ conversations, activeId, onSelect, current
         <p className="text-sm font-medium text-foreground">{currentUser?.display_name || currentUser?.full_name}</p>
         <p className="text-xs text-muted-foreground mt-0.5">{currentUser?.email}</p>
       </div>
+
+      <button
+        onClick={toggleDark}
+        className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-secondary/60 transition-colors"
+      >
+        <div className="flex items-center gap-3">
+          {isDark ? <Sun className="w-4 h-4 text-yellow-400" /> : <Moon className="w-4 h-4 text-muted-foreground" />}
+          <span className="text-sm font-medium text-foreground">{isDark ? 'Light Mode' : 'Dark Mode'}</span>
+        </div>
+        <div className={`w-10 h-5 rounded-full transition-colors ${isDark ? 'bg-primary' : 'bg-secondary'} relative`}>
+          <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${isDark ? 'translate-x-5' : 'translate-x-0.5'}`} />
+        </div>
+      </button>
 
       {!confirmDelete ? (
         <button
