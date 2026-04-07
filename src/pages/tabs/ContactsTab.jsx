@@ -28,7 +28,6 @@ export default function ContactsTab({ currentUser, conversations, onOpenChat }) 
   });
 
   const filtered = contacts.filter(c =>
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
     c.email.toLowerCase().includes(search.toLowerCase())
   );
 
@@ -47,7 +46,7 @@ export default function ContactsTab({ currentUser, conversations, onOpenChat }) 
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <input
             type="text"
-            placeholder="Search"
+            placeholder="Search by email..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-10 pr-4 py-2 rounded-full bg-secondary text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"

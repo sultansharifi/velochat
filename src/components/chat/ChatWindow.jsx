@@ -66,8 +66,9 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   };
 
   const handleSend = async (content) => {
+    if (sending) return;
     setSending(true);
-    const tempId = `temp-${Date.now()}`;
+    const tempId = `temp-${Date.now()}-${Math.random()}`;
     const optimistic = {
       id: tempId,
       conversation_id: conversationId,
@@ -89,7 +90,6 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       read_by: [currentUser.email],
     });
 
-    // Replace optimistic with real (subscription dedup handles the rest)
     setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
 
     await base44.entities.Conversation.update(conversationId, {

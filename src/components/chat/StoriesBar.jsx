@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Plus, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { X, Plus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 
 const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
@@ -12,180 +12,267 @@ function getInitials(name) {
   return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
 }
 
-function StoryViewer({ stories, startIdx, onClose, currentUserEmail }) {
-  const [idx, setIdx] = useState(startIdx);
-  const story = stories[idx];
+// ─── Full-screen Story Viewer ─────────────────────────────────────────────────
+function StoryViewer({ groups, startGroupIndex, currentUser, onClose }) {
+  const [groupIdx, setGroupIdx] = useState(startGroupIndex);
+  const [storyIdx, setStoryIdx] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const timerRef = useRef(null);
+  const DURATION = 5000;
+
+  const group = groups[groupIdx];
+  const story = group?.stories[storyIdx];
 
   useEffect(() => {
+    setProgress(0);
+    const start = Date.now();
+    timerRef.current = setInterval(() => {
+      const elapsed = Date.now() - start;
+      const pct = Math.min((elapsed / DURATION) * 100, 100);
+      setProgress(pct);
+      if (pct >= 100) goNext();
+    }, 50);
     // Mark as viewed
-    if (story && !story.viewed_by?.includes(currentUserEmail)) {
-      const viewed = [...(story.viewed_by || []), currentUserEmail];
-      base44.entities.Story.update(story.id, { viewed_by: viewed });
+    if (story && currentUser?.email && !story.viewed_by?.includes(currentUser.email)) {
+      base44.entities.Story.update(story.id, {
+        viewed_by: [...(story.viewed_by || []), currentUser.email]
+      }).catch(() => {});
     }
-  }, [idx]);
+    return () => clearInterval(timerRef.current);
+  }, [groupIdx, storyIdx]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (idx < stories.length - 1) setIdx(i => i + 1);
-      else onClose();
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [idx]);
+  const goNext = () => {
+    clearInterval(timerRef.current);
+    if (storyIdx < group.stories.length - 1) {
+      setStoryIdx(i => i + 1);
+    } else if (groupIdx < groups.length - 1) {
+      setGroupIdx(i => i + 1);
+      setStoryIdx(0);
+    } else {
+      onClose();
+    }
+  };
+
+  const goPrev = () => {
+    clearInterval(timerRef.current);
+    if (storyIdx > 0) {
+      setStoryIdx(i => i - 1);
+    } else if (groupIdx > 0) {
+      setGroupIdx(i => i - 1);
+      setStoryIdx(0);
+    }
+  };
+
+  if (!story) return null;
+  const isVideo = story.media_type === 'video' || story.file_url?.match(/\.(mp4|webm|mov)$/i);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black flex flex-col" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black flex flex-col">
       {/* Progress bars */}
-      <div className="flex gap-1 px-3 pt-3 pb-2" onClick={e => e.stopPropagation()}>
-        {stories.map((_, i) => (
-          <div key={i} className="flex-1 h-0.5 rounded-full bg-white/30 overflow-hidden">
-            <div className={`h-full bg-white transition-all duration-5000 ${i < idx ? 'w-full' : i === idx ? 'w-full animate-none' : 'w-0'}`} />
+      <div className="absolute top-0 left-0 right-0 z-10 flex gap-1 p-2 pt-safe">
+        {group.stories.map((_, i) => (
+          <div key={i} className="flex-1 h-0.5 bg-white/30 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-white rounded-full transition-none"
+              style={{ width: i < storyIdx ? '100%' : i === storyIdx ? `${progress}%` : '0%' }}
+            />
           </div>
         ))}
       </div>
 
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-2" onClick={e => e.stopPropagation()}>
-        <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold ${getColor(story.user_name)}`}>
-          {story.user_photo ? <img src={story.user_photo} className="w-full h-full rounded-full object-cover" alt="" /> : getInitials(story.user_name)}
+      <div className="absolute top-4 left-0 right-0 z-10 flex items-center justify-between px-4 pt-6">
+        <div className="flex items-center gap-2">
+          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold ${getColor(group.name)}`}>
+            {group.photo ? <img src={group.photo} className="w-full h-full rounded-full object-cover" alt="" /> : getInitials(group.name)}
+          </div>
+          <div>
+            <p className="text-white text-sm font-semibold drop-shadow">{group.name}</p>
+            <p className="text-white/70 text-xs">
+              {story.created_date ? new Date(story.created_date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+            </p>
+          </div>
         </div>
-        <div>
-          <p className="text-white text-sm font-semibold">{story.user_name}</p>
-          <p className="text-white/60 text-xs">{new Date(story.created_date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
-        </div>
-        <button className="ml-auto p-1" onClick={onClose}><X className="w-5 h-5 text-white" /></button>
+        <button onClick={onClose} className="p-2 text-white hover:text-white/80">
+          <X className="w-6 h-6" />
+        </button>
       </div>
 
       {/* Media */}
-      <div className="flex-1 relative" onClick={e => e.stopPropagation()}>
-        {story.media_type === 'video'
-          ? <video src={story.file_url} autoPlay loop className="w-full h-full object-contain" />
-          : <img src={story.file_url} className="w-full h-full object-contain" alt="" />
-        }
-        {/* Tap left/right */}
-        <button className="absolute left-0 top-0 w-1/3 h-full" onClick={() => idx > 0 ? setIdx(i => i - 1) : onClose()} />
-        <button className="absolute right-0 top-0 w-1/3 h-full" onClick={() => idx < stories.length - 1 ? setIdx(i => i + 1) : onClose()} />
+      <div className="flex-1 flex items-center justify-center">
+        {isVideo ? (
+          <video
+            key={story.file_url}
+            src={story.file_url}
+            autoPlay
+            playsInline
+            muted={false}
+            className="max-w-full max-h-full object-contain"
+          />
+        ) : (
+          <img
+            key={story.file_url}
+            src={story.file_url}
+            alt=""
+            className="max-w-full max-h-full object-contain"
+            draggable={false}
+          />
+        )}
       </div>
 
+      {/* Caption */}
       {story.caption && (
-        <div className="px-4 py-3 bg-black/50">
-          <p className="text-white text-sm">{story.caption}</p>
+        <div className="absolute bottom-16 left-0 right-0 px-6 text-center">
+          <p className="text-white text-sm bg-black/40 rounded-xl px-3 py-2">{story.caption}</p>
         </div>
       )}
+
+      {/* Tap zones */}
+      <div className="absolute inset-0 flex pointer-events-none">
+        <div className="flex-1 pointer-events-auto" onClick={goPrev} />
+        <div className="flex-1 pointer-events-auto" onClick={goNext} />
+      </div>
     </div>
   );
 }
 
+// ─── Stories Bar ──────────────────────────────────────────────────────────────
 export default function StoriesBar({ currentUser }) {
   const [stories, setStories] = useState([]);
-  const [viewerStories, setViewerStories] = useState(null);
-  const [viewerStart, setViewerStart] = useState(0);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerGroupIdx, setViewerGroupIdx] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const fileRef = useRef();
 
   useEffect(() => {
-    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    base44.entities.Story.filter({}, '-created_date', 50)
-      .then(all => setStories(all.filter(s => s.created_date > cutoff)));
+    loadStories();
   }, []);
 
-  // Group by user
-  const grouped = {};
-  stories.forEach(s => {
-    if (!grouped[s.user_email]) grouped[s.user_email] = [];
-    grouped[s.user_email].push(s);
-  });
-  const userGroups = Object.values(grouped);
-
-  const myStories = grouped[currentUser?.email] || [];
-  const hasMyStory = myStories.length > 0;
+  const loadStories = async () => {
+    const now = new Date();
+    const all = await base44.entities.Story.list('-created_date', 100);
+    const active = all.filter(s => !s.expires_at || new Date(s.expires_at) > now);
+    setStories(active);
+  };
 
   const handleUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
     const isVideo = file.type.startsWith('video/');
+    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const newStory = await base44.entities.Story.create({
       user_email: currentUser.email,
-      user_name: currentUser.display_name || currentUser.full_name,
+      user_name: currentUser.display_name || currentUser.full_name || currentUser.email,
       user_photo: currentUser.profile_photo || null,
       file_url,
       media_type: isVideo ? 'video' : 'image',
       viewed_by: [currentUser.email],
-      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      expires_at: expires,
     });
     setStories(prev => [newStory, ...prev]);
     setUploading(false);
+    e.target.value = '';
   };
 
-  const openStories = (userStories, startIdx = 0) => {
-    setViewerStories(userStories);
-    setViewerStart(startIdx);
-  };
+  // Group stories by user
+  const grouped = [];
+  const seen = new Map();
+  stories.forEach(s => {
+    if (!seen.has(s.user_email)) {
+      seen.set(s.user_email, grouped.length);
+      grouped.push({ email: s.user_email, name: s.user_name, photo: s.user_photo, stories: [s] });
+    } else {
+      grouped[seen.get(s.user_email)].stories.push(s);
+    }
+  });
 
-  if (userGroups.length === 0 && !hasMyStory) {
-    // Show just "Add Story" button
-    return (
-      <div className="flex items-center gap-2 px-4 py-2 border-b border-border overflow-x-auto scrollbar-hide">
-        <label className="flex flex-col items-center gap-1 flex-shrink-0 cursor-pointer">
-          <div className="w-14 h-14 rounded-full bg-secondary flex items-center justify-center border-2 border-dashed border-border relative">
-            {uploading
-              ? <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              : <Plus className="w-5 h-5 text-muted-foreground" />}
-          </div>
-          <span className="text-[10px] text-muted-foreground whitespace-nowrap">My Story</span>
-          <input type="file" accept="image/*,video/*" className="hidden" onChange={handleUpload} />
-        </label>
-      </div>
-    );
+  // Put current user's stories first
+  const myIdx = grouped.findIndex(g => g.email === currentUser?.email);
+  if (myIdx > 0) {
+    const [me] = grouped.splice(myIdx, 1);
+    grouped.unshift(me);
   }
+
+  const openViewer = (idx) => {
+    setViewerGroupIdx(idx);
+    setViewerOpen(true);
+  };
+
+  const myStories = grouped.find(g => g.email === currentUser?.email);
+  const hasUnseenStory = (group) =>
+    group.stories.some(s => !s.viewed_by?.includes(currentUser?.email));
 
   return (
     <>
-      <div className="flex items-center gap-3 px-3 py-2 border-b border-border overflow-x-auto scrollbar-hide">
-        {/* Add story */}
-        <label className="flex flex-col items-center gap-1 flex-shrink-0 cursor-pointer">
-          <div className={`w-14 h-14 rounded-full flex items-center justify-center relative ${hasMyStory ? 'ring-2 ring-primary ring-offset-2 ring-offset-card' : 'border-2 border-dashed border-border bg-secondary'}`}>
-            {currentUser?.profile_photo
-              ? <img src={currentUser.profile_photo} className="w-full h-full rounded-full object-cover" alt="" />
-              : <div className={`w-full h-full rounded-full flex items-center justify-center text-white font-bold text-sm ${getColor(currentUser?.full_name)}`}>{getInitials(currentUser?.display_name || currentUser?.full_name)}</div>}
-            <div className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-primary flex items-center justify-center border-2 border-card">
-              {uploading ? <div className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin" /> : <Plus className="w-3 h-3 text-white" />}
-            </div>
-          </div>
-          <span className="text-[10px] text-muted-foreground whitespace-nowrap">My Story</span>
-          <input type="file" accept="image/*,video/*" className="hidden" onChange={handleUpload} />
-        </label>
-
-        {/* Other users' stories */}
-        {userGroups.filter(g => g[0].user_email !== currentUser?.email).map((group) => {
-          const allViewed = group.every(s => s.viewed_by?.includes(currentUser?.email));
-          return (
+      <div className="flex-shrink-0 bg-card border-b border-border">
+        <div className="flex items-center gap-3 px-3 py-2 overflow-x-auto scrollbar-hide">
+          {/* Add story button (own avatar) */}
+          <div className="flex flex-col items-center gap-1 flex-shrink-0">
             <button
-              key={group[0].user_email}
-              onClick={() => openStories(group)}
-              className="flex flex-col items-center gap-1 flex-shrink-0"
+              onClick={() => fileRef.current?.click()}
+              className="relative"
+              disabled={uploading}
             >
-              <div className={`w-14 h-14 rounded-full p-0.5 ${allViewed ? 'bg-muted' : 'bg-gradient-to-tr from-yellow-400 via-pink-500 to-purple-600'}`}>
-                <div className="w-full h-full rounded-full overflow-hidden border-2 border-card">
-                  {group[0].user_photo
-                    ? <img src={group[0].user_photo} className="w-full h-full object-cover" alt="" />
-                    : <div className={`w-full h-full flex items-center justify-center text-white font-bold text-sm ${getColor(group[0].user_name)}`}>{getInitials(group[0].user_name)}</div>}
-                </div>
+              <div className={`w-14 h-14 rounded-full border-2 ${myStories ? 'border-primary' : 'border-dashed border-muted-foreground'} flex items-center justify-center overflow-hidden`}>
+                {currentUser?.profile_photo ? (
+                  <img src={currentUser.profile_photo} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <div className={`w-full h-full flex items-center justify-center text-white font-bold ${getColor(currentUser?.display_name || currentUser?.full_name || '')}`}>
+                    {getInitials(currentUser?.display_name || currentUser?.full_name || '')}
+                  </div>
+                )}
               </div>
-              <span className="text-[10px] text-muted-foreground whitespace-nowrap max-w-[56px] truncate">
-                {group[0].user_name?.split(' ')[0]}
-              </span>
+              <div className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-primary border-2 border-card flex items-center justify-center">
+                <Plus className="w-3 h-3 text-white" />
+              </div>
+              {uploading && (
+                <div className="absolute inset-0 rounded-full bg-black/40 flex items-center justify-center">
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                </div>
+              )}
             </button>
-          );
-        })}
+            <span className="text-[10px] text-muted-foreground leading-none">My Story</span>
+            <input ref={fileRef} type="file" accept="image/*,video/*" className="hidden" onChange={handleUpload} />
+          </div>
+
+          {/* Other users' stories */}
+          {grouped
+            .filter(g => g.email !== currentUser?.email)
+            .map((group, i) => {
+              const unseen = hasUnseenStory(group);
+              const actualIdx = grouped.indexOf(group);
+              return (
+                <div key={group.email} className="flex flex-col items-center gap-1 flex-shrink-0">
+                  <button onClick={() => openViewer(actualIdx)}>
+                    <div className={`w-14 h-14 rounded-full p-0.5 ${unseen ? 'bg-gradient-to-tr from-primary to-blue-400' : 'bg-muted'}`}>
+                      <div className="w-full h-full rounded-full border-2 border-card overflow-hidden">
+                        {group.photo ? (
+                          <img src={group.photo} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <div className={`w-full h-full flex items-center justify-center text-white font-bold text-sm ${getColor(group.name)}`}>
+                            {getInitials(group.name)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                  <span className="text-[10px] text-muted-foreground leading-none max-w-[56px] truncate">
+                    {group.name?.split(' ')[0]}
+                  </span>
+                </div>
+              );
+            })}
+        </div>
       </div>
 
-      {viewerStories && (
+      {viewerOpen && grouped.length > 0 && (
         <StoryViewer
-          stories={viewerStories}
-          startIdx={viewerStart}
-          onClose={() => setViewerStories(null)}
-          currentUserEmail={currentUser?.email}
+          groups={grouped}
+          startGroupIndex={viewerGroupIdx}
+          currentUser={currentUser}
+          onClose={() => setViewerOpen(false)}
         />
       )}
     </>

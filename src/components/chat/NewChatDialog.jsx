@@ -3,49 +3,70 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { base44 } from '@/api/base44Client';
-import { UserPlus, Loader2 } from 'lucide-react';
+import { UserPlus, Loader2, CheckCircle } from 'lucide-react';
 
 export default function NewChatDialog({ open, onClose, currentUser, onCreated }) {
   const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const normalizeEmail = (e) => e.trim().toLowerCase();
 
   const handleCreate = async () => {
-    if (!email.trim() || !name.trim()) return;
-    setLoading(true);
-
-    // Check if conversation already exists
-    const existing = await base44.entities.Conversation.filter({
-      participant_emails: currentUser.email
-    });
-    
-    const found = existing.find(c => c.participant_emails?.includes(email.trim()));
-    if (found) {
-      onCreated(found.id);
-      setEmail('');
-      setName('');
-      setLoading(false);
-      onClose();
+    const targetEmail = normalizeEmail(email);
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (targetEmail === normalizeEmail(currentUser.email)) {
+      setError("You can't start a chat with yourself.");
       return;
     }
 
+    setLoading(true);
+    setError('');
+
+    // Check if conversation already exists
+    const existing = await base44.entities.Conversation.filter({ participant_emails: currentUser.email });
+    const found = existing.find(c =>
+      !c.is_group && c.participant_emails?.map(e => e.toLowerCase()).includes(targetEmail)
+    );
+    if (found) {
+      onCreated(found.id);
+      reset();
+      return;
+    }
+
+    // Look up user by email
+    let targetName = targetEmail;
+    try {
+      const users = await base44.entities.User.filter({ email: targetEmail });
+      if (users.length > 0) {
+        targetName = users[0].display_name || users[0].full_name || targetEmail;
+      }
+    } catch (_) {}
+
     const conv = await base44.entities.Conversation.create({
-      participant_emails: [currentUser.email, email.trim()],
-      participant_names: [currentUser.full_name || currentUser.email, name.trim()],
+      participant_emails: [currentUser.email, targetEmail],
+      participant_names: [currentUser.display_name || currentUser.full_name || currentUser.email, targetName],
       last_message: '',
       last_message_time: new Date().toISOString(),
       unread_count: 0,
     });
-    
+
     onCreated(conv.id);
+    reset();
+  };
+
+  const reset = () => {
     setEmail('');
-    setName('');
+    setError('');
     setLoading(false);
     onClose();
   };
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={reset}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -55,25 +76,19 @@ export default function NewChatDialog({ open, onClose, currentUser, onCreated })
         </DialogHeader>
         <div className="space-y-4 pt-2">
           <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Contact Name</label>
+            <label className="text-sm font-medium text-foreground mb-1 block">Email Address</label>
             <Input
-              placeholder="John Doe"
-              value={name}
-              onChange={e => setName(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="text-sm font-medium text-foreground mb-1 block">Contact Email</label>
-            <Input
-              placeholder="john@example.com"
+              placeholder="contact@example.com"
               type="email"
               value={email}
-              onChange={e => setEmail(e.target.value)}
+              onChange={e => { setEmail(e.target.value); setError(''); }}
+              onKeyDown={e => e.key === 'Enter' && handleCreate()}
             />
           </div>
+          {error && <p className="text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2">{error}</p>}
           <Button
             onClick={handleCreate}
-            disabled={!email.trim() || !name.trim() || loading}
+            disabled={!email.trim() || loading}
             className="w-full bg-primary hover:bg-primary/90"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
