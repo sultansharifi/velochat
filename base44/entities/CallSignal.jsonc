@@ -1,0 +1,64 @@
+{
+  "name": "CallSignal",
+  "type": "object",
+  "properties": {
+    "caller_email": {
+      "type": "string",
+      "title": "Caller Email"
+    },
+    "callee_email": {
+      "type": "string",
+      "title": "Callee Email"
+    },
+    "caller_name": {
+      "type": "string",
+      "title": "Caller Name"
+    },
+    "callee_name": {
+      "type": "string",
+      "title": "Callee Name"
+    },
+    "call_type": {
+      "type": "string",
+      "title": "Call Type",
+      "enum": [
+        "voice",
+        "video"
+      ],
+      "default": "voice"
+    },
+    "status": {
+      "type": "string",
+      "title": "Status",
+      "enum": [
+        "pending",
+        "active",
+        "ended",
+        "rejected"
+      ],
+      "default": "pending"
+    },
+    "offer_sdp": {
+      "type": "string",
+      "title": "Offer SDP"
+    },
+    "answer_sdp": {
+      "type": "string",
+      "title": "Answer SDP"
+    },
+    "caller_ice": {
+      "type": "string",
+      "title": "Caller ICE Candidates",
+      "default": "[]"
+    },
+    "callee_ice": {
+      "type": "string",
+      "title": "Callee ICE Candidates",
+      "default": "[]"
+    }
+  },
+  "required": [
+    "caller_email",
+    "callee_email"
+  ]
+}

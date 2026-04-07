@@ -10,6 +10,7 @@ import ContactsTab from './tabs/ContactsTab';
 import CallsTab from './tabs/CallsTab';
 import SettingsTab from './tabs/SettingsTab';
 import { Loader2 } from 'lucide-react';
+import IncomingCallModal from '../components/chat/IncomingCallModal.jsx';
 
 export default function ChatApp() {
   const navigate = useNavigate();
@@ -20,6 +21,7 @@ export default function ChatApp() {
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [authState, setAuthState] = useState('loading');
+  const [incomingCall, setIncomingCall] = useState(null);
 
   const activeTab = (() => {
     if (location.pathname.startsWith('/contacts')) return 'contacts';
@@ -60,6 +62,21 @@ export default function ChatApp() {
       setLoading(false);
     });
   }, []);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const unsub = base44.entities.CallSignal.subscribe((event) => {
+      if (event.type !== 'create' && event.type !== 'update') return;
+      const d = event.data;
+      if (!d) return;
+      if (d.callee_email === currentUser.email && d.status === 'pending') {
+        setIncomingCall(d);
+      } else if (incomingCall && event.id === incomingCall.id && (d.status === 'ended' || d.status === 'rejected')) {
+        setIncomingCall(null);
+      }
+    });
+    return unsub;
+  }, [currentUser, incomingCall]);
 
   useEffect(() => {
     const unsubscribe = base44.entities.Conversation.subscribe((event) => {
@@ -169,6 +186,13 @@ export default function ChatApp() {
         activeTab={activeTab}
         unreadCount={totalUnread}
       />
+
+      {incomingCall && (
+        <IncomingCallModal
+          signal={incomingCall}
+          onClose={() => setIncomingCall(null)}
+        />
+      )}
     </div>
   );
 }

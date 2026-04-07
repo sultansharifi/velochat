@@ -5,7 +5,7 @@ import ChatHeader from './ChatHeader';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 import MediaPreview from './MediaPreview';
-import CallModal from './CallModal';
+import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
 
@@ -162,6 +162,8 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         conversation?.participant_emails?.[i] !== currentUser?.email
       ) || conversation?.participant_names?.[0] || 'Unknown');
 
+  const contactEmail = conversation?.participant_emails?.find(e => e !== currentUser?.email) || '';
+
   if (!conversationId) {
     return (
       <div className="h-full flex items-center justify-center bg-secondary/30">
@@ -281,6 +283,8 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         <CallModal
           type={activeCall}
           contactName={contactName}
+          contactEmail={contactEmail}
+          currentUser={currentUser}
           onEnd={() => setActiveCall(null)}
         />
       )}
