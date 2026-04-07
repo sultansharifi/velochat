@@ -31,17 +31,22 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         setMessages(prev => {
           // Skip if already exists (real message)
           if (prev.some(m => m.id === event.data.id)) return prev;
-          // Replace matching optimistic temp message
-          const tempIdx = prev.findIndex(m =>
-            m.id?.startsWith('temp-') &&
-            m.sender_email === event.data.sender_email &&
-            m.content === event.data.content
-          );
-          if (tempIdx !== -1) {
-            const next = [...prev];
-            next[tempIdx] = event.data;
-            return next;
+          // If own message, only replace temp — never add a new one
+          if (event.data.sender_email === currentUser?.email) {
+            const tempIdx = prev.findIndex(m =>
+              m.id?.startsWith('temp-') &&
+              m.sender_email === event.data.sender_email &&
+              m.content === event.data.content
+            );
+            if (tempIdx !== -1) {
+              const next = [...prev];
+              next[tempIdx] = event.data;
+              return next;
+            }
+            // No temp found — own message already handled by handleSend, skip
+            return prev;
           }
+          // Message from another user — always add
           return [...prev, event.data];
         });
       } else if (event.type === 'update') {
@@ -90,6 +95,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       read_by: [currentUser.email],
     });
 
+    // Replace temp with real message (subscription may also do this, but ensure it's replaced)
     setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
 
     await base44.entities.Conversation.update(conversationId, {

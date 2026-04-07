@@ -24,7 +24,7 @@ const AuthenticatedApp = () => {
   // Handle authentication errors
   if (authError) {
     if (authError.type === 'user_not_registered') {
-      return <UserNotRegisteredError />;
+      return <WelcomeScreen />;
     } else if (authError.type === 'auth_required') {
       return <WelcomeScreen />;
     }
