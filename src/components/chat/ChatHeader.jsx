@@ -30,6 +30,7 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
     <div className="h-14 px-2 flex items-center gap-2 bg-card border-b border-border flex-shrink-0">
       <button
         onClick={onBack}
+        aria-label="Go back"
         className="p-2 rounded-full hover:bg-secondary transition-colors md:hidden flex-shrink-0"
       >
         <ArrowLeft className="w-5 h-5 text-foreground" />
@@ -55,16 +56,16 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
       </div>
 
       <div className="flex items-center">
-        <button className="p-2 rounded-full hover:bg-secondary transition-colors" title="Search">
+        <button aria-label="Search in conversation" className="p-2 rounded-full hover:bg-secondary transition-colors">
           <Search className="w-5 h-5 text-muted-foreground" />
         </button>
-        <button onClick={onVoiceCall} className="p-2 rounded-full hover:bg-secondary transition-colors" title="Voice call">
+        <button onClick={onVoiceCall} aria-label="Voice call" className="p-2 rounded-full hover:bg-secondary transition-colors">
           <Phone className="w-5 h-5 text-muted-foreground" />
         </button>
-        <button onClick={onVideoCall} className="p-2 rounded-full hover:bg-secondary transition-colors" title="Video call">
+        <button onClick={onVideoCall} aria-label="Video call" className="p-2 rounded-full hover:bg-secondary transition-colors">
           <Video className="w-5 h-5 text-muted-foreground" />
         </button>
-        <button className="p-2 rounded-full hover:bg-secondary transition-colors" title="More">
+        <button aria-label="More options" className="p-2 rounded-full hover:bg-secondary transition-colors">
           <MoreVertical className="w-5 h-5 text-muted-foreground" />
         </button>
       </div>

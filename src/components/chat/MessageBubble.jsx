@@ -56,7 +56,7 @@ export default function MessageBubble({ message, isOwn }) {
           )}
           <div className="px-3 pt-1.5 pb-1.5">
             {message.content && (
-              <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
+              <p className="text-sm leading-relaxed whitespace-pre-wrap break-words" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>
                 {message.content}
                 <Meta />
               </p>

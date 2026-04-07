@@ -29,7 +29,7 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
   return (
     <div className="px-2 py-2 bg-card border-t border-border flex-shrink-0">
       <div className="flex items-end gap-1 max-w-4xl mx-auto">
-        <button className="p-2 rounded-full hover:bg-secondary transition-colors flex-shrink-0 mb-0.5" title="Emoji">
+        <button aria-label="Emoji" className="p-2 rounded-full hover:bg-secondary transition-colors flex-shrink-0 mb-0.5">
           <Smile className="w-5 h-5 text-muted-foreground" />
         </button>
 
@@ -55,8 +55,8 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
         />
         <button
           onClick={() => fileInputRef.current?.click()}
+          aria-label="Attach file"
           className="p-2 rounded-full hover:bg-secondary transition-colors flex-shrink-0 mb-0.5"
-          title="Attach file"
         >
           <Paperclip className="w-5 h-5 text-muted-foreground" />
         </button>
@@ -65,6 +65,7 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
           <button
             onClick={handleSend}
             disabled={disabled}
+            aria-label="Send message"
             className="p-2.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 transition-all flex-shrink-0 mb-0.5 shadow-md"
           >
             <Send className="w-4 h-4" />
@@ -72,8 +73,8 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
         ) : (
           <button
             onClick={onStartVoice}
+            aria-label="Voice message"
             className="p-2.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 transition-all flex-shrink-0 mb-0.5 shadow-md"
-            title="Voice message"
           >
             <Mic className="w-4 h-4" />
           </button>

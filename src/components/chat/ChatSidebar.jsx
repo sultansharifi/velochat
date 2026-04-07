@@ -38,6 +38,7 @@ export default function ChatSidebar({ conversations, activeId, onSelect, current
         <div className="relative">
           <button
             onClick={() => setShowNewMenu(v => !v)}
+            aria-label="New conversation"
             className="p-2 rounded-full bg-primary text-primary-foreground hover:opacity-90 transition-opacity shadow-lg">
             <Plus className="w-5 h-5" />
           </button>

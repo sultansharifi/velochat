@@ -168,6 +168,7 @@ export default function SettingsTab({ currentUser, onTabChange }) {
       <div className="bg-card mt-2 mb-4">
         <button
           onClick={handleLogout}
+          aria-label="Log out"
           className="w-full flex items-center gap-3 px-4 py-3 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors"
         >
           <div className="w-8 h-8 rounded-lg bg-red-500/10 flex items-center justify-center">
