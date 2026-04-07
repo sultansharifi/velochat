@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2 } from 'lucide-react';
 
 const avatarColors = [
@@ -40,7 +41,7 @@ export default function CallModal({ type, contactName, onEnd }) {
     return `${m}:${sec}`;
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90">
       <div className="relative w-full h-full flex flex-col items-center justify-between py-16">
 
@@ -107,6 +108,7 @@ export default function CallModal({ type, contactName, onEnd }) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
