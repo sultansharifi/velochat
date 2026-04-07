@@ -1,4 +1,5 @@
 import { Users, Phone, MessageCircle, Settings } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
 
 const tabs = [
   { id: 'contacts', label: 'Contacts', icon: Users },
@@ -7,7 +8,21 @@ const tabs = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-export default function BottomNav({ activeTab, onTabChange, unreadCount }) {
+const tabRoutes = { contacts: '/contacts', calls: '/calls', chats: '/', settings: '/settings' };
+
+export default function BottomNav({ activeTab, unreadCount }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const handleTabClick = (id) => {
+    const route = tabRoutes[id];
+    if (location.pathname === route || (id === 'chats' && (location.pathname === '/' || location.pathname.startsWith('/chat')))) {
+      navigate(route);
+    } else {
+      navigate(route);
+    }
+  };
+
   return (
     <div
       className="flex bg-card border-t border-border flex-shrink-0"
@@ -16,7 +31,7 @@ export default function BottomNav({ activeTab, onTabChange, unreadCount }) {
       {tabs.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
-          onClick={() => onTabChange(id)}
+          onClick={() => handleTabClick(id)}
           className={`flex-1 flex flex-col items-center gap-0.5 py-2 relative transition-colors ${
             activeTab === id ? 'text-primary' : 'text-muted-foreground'
           }`}

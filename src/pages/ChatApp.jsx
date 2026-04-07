@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
 import SetupProfile from '../components/chat/SetupProfile';
 import VerifyPassword from '../components/chat/VerifyPassword';
@@ -14,12 +14,19 @@ import { Loader2 } from 'lucide-react';
 export default function ChatApp() {
   const navigate = useNavigate();
   const { id: activeConvId } = useParams();
+  const location = useLocation();
 
   const [currentUser, setCurrentUser] = useState(null);
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [authState, setAuthState] = useState('loading');
-  const [activeTab, setActiveTab] = useState('chats');
+
+  const activeTab = (() => {
+    if (location.pathname.startsWith('/contacts')) return 'contacts';
+    if (location.pathname.startsWith('/calls')) return 'calls';
+    if (location.pathname.startsWith('/settings')) return 'settings';
+    return 'chats';
+  })();
 
   useEffect(() => {
     async function init() {
@@ -83,7 +90,6 @@ export default function ChatApp() {
   };
 
   const handleSelectConversation = (id) => {
-    setActiveTab('chats');
     navigate(`/chat/${id}`);
   };
 
@@ -154,17 +160,13 @@ export default function ChatApp() {
           <CallsTab currentUser={currentUser} />
         )}
         {activeTab === 'settings' && (
-          <SettingsTab currentUser={currentUser} onTabChange={setActiveTab} />
+          <SettingsTab currentUser={currentUser} />
         )}
       </div>
 
       {/* Bottom navigation */}
       <BottomNav
         activeTab={activeTab}
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          if (tab !== 'chats') navigate('/');
-        }}
         unreadCount={totalUnread}
       />
     </div>

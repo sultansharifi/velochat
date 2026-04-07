@@ -1,11 +1,18 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel,
+  AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger
+} from '@/components/ui/alert-dialog';
 import {
   Bookmark, Phone, Monitor, FolderOpen, Bell, Shield,
   Database, Palette, Zap, Globe, ChevronRight, LogOut, User, Camera, Loader2
 } from 'lucide-react';
 
 export default function SettingsTab({ currentUser, onTabChange }) {
+  const navigate = useNavigate();
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
   const [powerSaving, setPowerSaving] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -21,6 +28,11 @@ export default function SettingsTab({ currentUser, onTabChange }) {
   };
 
   const handleLogout = () => base44.auth.logout();
+
+  const handleDeleteAccount = async () => {
+    await base44.auth.updateMe({ deleted: true });
+    base44.auth.logout();
+  };
 
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -40,7 +52,7 @@ export default function SettingsTab({ currentUser, onTabChange }) {
 
   const menuItems = [
     { icon: Bookmark, label: 'Saved Messages', color: 'text-blue-500', bg: 'bg-blue-500/10' },
-    { icon: Phone, label: 'Recent Calls', color: 'text-green-500', bg: 'bg-green-500/10', action: () => onTabChange('calls') },
+    { icon: Phone, label: 'Recent Calls', color: 'text-green-500', bg: 'bg-green-500/10', action: () => navigate('/calls') },
     { icon: Monitor, label: 'Devices', color: 'text-purple-500', bg: 'bg-purple-500/10', badge: '1' },
     { icon: FolderOpen, label: 'Chat Folders', color: 'text-orange-500', bg: 'bg-orange-500/10' },
     { icon: Bell, label: 'Notifications and Sounds', color: 'text-red-500', bg: 'bg-red-500/10' },
@@ -162,6 +174,37 @@ export default function SettingsTab({ currentUser, onTabChange }) {
             <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${powerSaving ? 'translate-x-5' : 'translate-x-0.5'}`} />
           </button>
         </div>
+      </div>
+
+      {/* Privacy */}
+      <div className="bg-card border-b border-border mt-2">
+        <div className="px-4 py-2">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Privacy</p>
+        </div>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <button className="w-full flex items-center gap-3 px-4 py-3 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors">
+              <div className="w-8 h-8 rounded-lg bg-red-500/10 flex items-center justify-center">
+                <Shield className="w-4 h-4 text-red-500" />
+              </div>
+              <span className="text-sm font-medium">Delete Account</span>
+            </button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete Account</AlertDialogTitle>
+              <AlertDialogDescription>
+                Are you sure you want to delete your account? This action cannot be undone and all your data will be permanently removed.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={handleDeleteAccount} className="bg-red-500 hover:bg-red-600 text-white">
+                Delete Account
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
 
       {/* Logout */}
