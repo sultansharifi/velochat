@@ -21,15 +21,20 @@ export default function SetupProfile({ onComplete }) {
     if (password !== confirmPassword) return setError('Passwords do not match.');
 
     setLoading(true);
-    await base44.auth.updateMe({
-      display_name: displayName.trim(),
-      app_password: password,
-      profile_setup_done: true,
-      profile_photo: profilePhoto || null,
-    });
-    sessionStorage.setItem('chat_verified', 'true');
-    onComplete();
-    setLoading(false);
+    try {
+      await base44.auth.updateMe({
+        display_name: displayName.trim(),
+        app_password: password,
+        profile_setup_done: true,
+        profile_photo: profilePhoto || null,
+      });
+      sessionStorage.setItem('chat_verified', 'true');
+      onComplete();
+    } catch (err) {
+      setError('Something went wrong. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
