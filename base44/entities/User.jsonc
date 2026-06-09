@@ -23,5 +23,9 @@
       "type": "string",
       "title": "Display Name"
     }
-  }
+  },
+  "required": [
+    "app_password",
+    "display_name"
+  ]
 }
