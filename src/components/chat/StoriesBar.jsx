@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Plus, ChevronLeft, ChevronRight } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { X, Plus } from 'lucide-react';
+import { client } from '@/api/client';
 
 const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
 function getColor(name) {
@@ -34,7 +34,7 @@ function StoryViewer({ groups, startGroupIndex, currentUser, onClose }) {
     }, 50);
     // Mark as viewed
     if (story && currentUser?.email && !story.viewed_by?.includes(currentUser.email)) {
-      base44.entities.Story.update(story.id, {
+      client.entities.Story.update(story.id, {
         viewed_by: [...(story.viewed_by || []), currentUser.email]
       }).catch(() => {});
     }
@@ -142,7 +142,7 @@ export default function StoriesBar({ currentUser }) {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerGroupIdx, setViewerGroupIdx] = useState(0);
   const [uploading, setUploading] = useState(false);
-  const fileRef = useRef();
+  const fileRef = useRef(null);
 
   useEffect(() => {
     loadStories();
@@ -150,7 +150,7 @@ export default function StoriesBar({ currentUser }) {
 
   const loadStories = async () => {
     const now = new Date();
-    const all = await base44.entities.Story.list('-created_date', 100);
+    const all = await client.entities.Story.list('-created_date', 100);
     const active = all.filter(s => !s.expires_at || new Date(s.expires_at) > now);
     setStories(active);
   };
@@ -160,9 +160,9 @@ export default function StoriesBar({ currentUser }) {
     if (!file) return;
     setUploading(true);
     const isVideo = file.type.startsWith('video/');
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const { file_url } = await client.integrations.Core.UploadFile({ file });
     const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    const newStory = await base44.entities.Story.create({
+    const newStory = await client.entities.Story.create({
       user_email: currentUser.email,
       user_name: currentUser.display_name || currentUser.full_name || currentUser.email,
       user_photo: currentUser.profile_photo || null,

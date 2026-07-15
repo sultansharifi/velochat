@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Phone, Video, PhoneIncoming, PhoneOutgoing, PhoneMissed, Plus } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { client } from '@/api/client';
 
 const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
 function getColor(name) {
@@ -26,7 +26,7 @@ export default function CallsTab({ currentUser }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    base44.entities.Call.filter({}, '-created_date', 30)
+    client.entities.Call.filter({}, '-created_date', 30)
       .then(all => setCalls(all.filter(c => c.caller_email === currentUser?.email || c.callee_email === currentUser?.email)))
       .finally(() => setLoading(false));
   }, [currentUser]);

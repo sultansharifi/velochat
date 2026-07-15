@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Mic, Square, Send, Trash2, Loader2 } from 'lucide-react';
+import { Square, Send, Trash2, Loader2 } from 'lucide-react';
 
 export default function VoiceRecorder({ onSend, onCancel }) {
   const [recording, setRecording] = useState(false);

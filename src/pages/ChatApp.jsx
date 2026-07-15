@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
-import { base44 } from '@/api/base44Client';
+import { client } from '@/api/client';
 import SetupProfile from '../components/chat/SetupProfile';
 import VerifyPassword from '../components/chat/VerifyPassword';
 import WelcomeScreen from '../components/chat/WelcomeScreen';
@@ -32,7 +32,7 @@ export default function ChatApp() {
 
   useEffect(() => {
     async function init() {
-      const user = await base44.auth.me();
+      const user = await client.auth.me();
       setCurrentUser(user);
 
       if (!user.profile_setup_done) {
@@ -48,7 +48,7 @@ export default function ChatApp() {
         return;
       }
 
-      const convs = await base44.entities.Conversation.filter(
+      const convs = await client.entities.Conversation.filter(
         { participant_emails: user.email },
         '-last_message_time',
         50
@@ -65,7 +65,7 @@ export default function ChatApp() {
 
   useEffect(() => {
     if (!currentUser) return;
-    const unsub = base44.entities.CallSignal.subscribe((event) => {
+    const unsub = client.entities.CallSignal.subscribe((event) => {
       if (event.type !== 'create' && event.type !== 'update') return;
       const d = event.data;
       if (!d) return;
@@ -79,14 +79,14 @@ export default function ChatApp() {
   }, [currentUser, incomingCall]);
 
   useEffect(() => {
-    const unsubscribe = base44.entities.Conversation.subscribe((event) => {
+    const unsubscribe = client.entities.Conversation.subscribe((event) => {
       if (event.type === 'create') {
         setConversations(prev => [event.data, ...prev]);
       } else if (event.type === 'update') {
         setConversations(prev => {
           const updated = prev.map(c => c.id === event.id ? event.data : c);
           return updated.sort((a, b) =>
-            new Date(b.last_message_time || 0) - new Date(a.last_message_time || 0)
+            new Date(b.last_message_time || 0).getTime() - new Date(a.last_message_time || 0).getTime()
           );
         });
       } else if (event.type === 'delete') {
@@ -98,7 +98,7 @@ export default function ChatApp() {
 
   const handleRefresh = async () => {
     if (!currentUser) return;
-    const convs = await base44.entities.Conversation.filter(
+    const convs = await client.entities.Conversation.filter(
       { participant_emails: currentUser.email },
       '-last_message_time',
       50
@@ -113,9 +113,9 @@ export default function ChatApp() {
   const handleBack = () => navigate('/');
 
   const handleSetupComplete = async () => {
-    const user = await base44.auth.me();
+    const user = await client.auth.me();
     setCurrentUser(user);
-    const convs = await base44.entities.Conversation.filter(
+    const convs = await client.entities.Conversation.filter(
       { participant_emails: user.email },
       '-last_message_time',
       50
@@ -143,7 +143,6 @@ export default function ChatApp() {
     return (
       <VerifyPassword
         userName={currentUser?.display_name || currentUser?.full_name || currentUser?.email}
-        correctPassword={currentUser?.app_password}
         onVerified={handleSetupComplete}
       />
     );

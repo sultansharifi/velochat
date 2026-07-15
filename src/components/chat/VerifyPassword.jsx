@@ -1,19 +1,29 @@
 import { useState } from 'react';
+import { client } from '@/api/client';
 import { Lock, Eye, EyeOff, MessageCircle } from 'lucide-react';
 
-export default function VerifyPassword({ userName, correctPassword, onVerified }) {
+export default function VerifyPassword({ userName, onVerified }) {
   const [input, setInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (input === correctPassword) {
-      sessionStorage.setItem('chat_verified', 'true');
-      onVerified();
-    } else {
+    setLoading(true);
+    try {
+      const verified = await client.auth.verifyAppPassword(input);
+      if (verified) {
+        sessionStorage.setItem('chat_verified', 'true');
+        onVerified();
+        return;
+      }
       setError('Incorrect password. Please try again.');
       setInput('');
+    } catch {
+      setError('Unable to verify your password. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -58,9 +68,10 @@ export default function VerifyPassword({ userName, correctPassword, onVerified }
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground font-semibold text-sm hover:opacity-90 transition-opacity shadow-md"
+              disabled={loading}
+              className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground font-semibold text-sm hover:opacity-90 transition-opacity shadow-md disabled:opacity-60"
             >
-              Unlock
+              {loading ? 'Unlocking...' : 'Unlock'}
             </button>
           </form>
         </div>

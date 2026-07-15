@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { base44 } from '@/api/base44Client';
+import { client } from '@/api/client';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel,
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -8,10 +8,10 @@ import {
 } from '@/components/ui/alert-dialog';
 import {
   Bookmark, Phone, Monitor, FolderOpen, Bell, Shield,
-  Database, Palette, Zap, Globe, ChevronRight, LogOut, User, Camera, Loader2
+  Database, Palette, Zap, Globe, ChevronRight, LogOut, Camera, Loader2
 } from 'lucide-react';
 
-export default function SettingsTab({ currentUser, onTabChange }) {
+export default function SettingsTab({ currentUser }) {
   const navigate = useNavigate();
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
   const [powerSaving, setPowerSaving] = useState(false);
@@ -27,25 +27,25 @@ export default function SettingsTab({ currentUser, onTabChange }) {
     document.documentElement.classList.toggle('dark', next);
   };
 
-  const handleLogout = () => base44.auth.logout();
+  const handleLogout = () => client.auth.logout();
 
   const handleDeleteAccount = async () => {
-    await base44.auth.updateMe({ deleted: true });
-    base44.auth.logout();
+    await client.auth.updateMe({ deleted: true });
+    client.auth.logout();
   };
 
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoLoading(true);
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
-    await base44.auth.updateMe({ profile_photo: file_url });
+    const { file_url } = await client.integrations.Core.UploadFile({ file });
+    await client.auth.updateMe({ profile_photo: file_url });
     setPhotoLoading(false);
   };
 
   const handleSaveProfile = async () => {
     setSaving(true);
-    await base44.auth.updateMe({ display_name: displayName, bio });
+    await client.auth.updateMe({ display_name: displayName, bio });
     setSaving(false);
     setEditingProfile(false);
   };
