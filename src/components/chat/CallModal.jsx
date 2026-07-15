@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { toast } from 'sonner';
 import { base44 } from '@/api/base44Client';
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 
@@ -32,59 +33,75 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   }, []);
 
   const startCall = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: type === 'video',
-    });
-    localStreamRef.current = stream;
-    if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: type === 'video',
+      });
+      localStreamRef.current = stream;
+      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
-    const pc = new RTCPeerConnection(ICE_SERVERS);
-    pcRef.current = pc;
-    stream.getTracks().forEach(t => pc.addTrack(t, stream));
+      const pc = new RTCPeerConnection(ICE_SERVERS);
+      pcRef.current = pc;
+      stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
-    pc.ontrack = (e) => {
-      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = e.streams[0];
-    };
+      pc.ontrack = (e) => {
+        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = e.streams[0];
+      };
 
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
 
-    // Wait for ICE gathering
-    await new Promise(resolve => {
-      if (pc.iceGatheringState === 'complete') return resolve();
-      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); };
-      setTimeout(resolve, 3000);
-    });
+      // Wait for ICE gathering
+      await new Promise(resolve => {
+        if (pc.iceGatheringState === 'complete') return resolve();
+        pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); };
+        setTimeout(resolve, 3000);
+      });
 
-    const signal = await base44.entities.CallSignal.create({
-      caller_email: currentUser.email,
-      callee_email: contactEmail,
-      caller_name: currentUser.full_name || currentUser.email,
-      callee_name: contactName,
-      call_type: type,
-      status: 'pending',
-      offer_sdp: JSON.stringify(pc.localDescription),
-    });
-    setSignalId(signal.id);
+      const signal = await base44.entities.CallSignal.create({
+        caller_email: currentUser.email,
+        callee_email: contactEmail,
+        caller_name: currentUser.full_name || currentUser.email,
+        callee_name: contactName,
+        call_type: type,
+        status: 'pending',
+        offer_sdp: JSON.stringify(pc.localDescription),
+      });
+      setSignalId(signal.id);
 
-    // Poll for answer
-    pollRef.current = setInterval(async () => {
-      const updated = await base44.entities.CallSignal.filter({ id: signal.id });
-      const s = updated[0];
-      if (!s) return;
-      if (s.status === 'rejected' || s.status === 'ended') {
-        clearInterval(pollRef.current);
-        setStatus('ended');
-        setTimeout(onEnd, 1500);
-        return;
-      }
-      if (s.answer_sdp && pc.signalingState !== 'stable') {
-        clearInterval(pollRef.current);
-        await pc.setRemoteDescription(JSON.parse(s.answer_sdp));
-        setStatus('active');
-      }
-    }, 2000);
+      // Poll for answer
+      pollRef.current = setInterval(async () => {
+        try {
+          const updated = await base44.entities.CallSignal.filter({ id: signal.id });
+          const s = updated[0];
+          if (!s) return;
+          if (s.status === 'rejected' || s.status === 'ended') {
+            clearInterval(pollRef.current);
+            setStatus('ended');
+            setTimeout(onEnd, 1500);
+            return;
+          }
+          if (s.answer_sdp && pc.signalingState !== 'stable') {
+            clearInterval(pollRef.current);
+            await pc.setRemoteDescription(JSON.parse(s.answer_sdp));
+            setStatus('active');
+          }
+        } catch (err) {
+          console.error('Call polling failed:', err);
+        }
+      }, 2000);
+    } catch (err) {
+      console.error('Failed to start call:', err);
+      toast.error(
+        err?.name === 'NotAllowedError'
+          ? 'Camera/microphone access is required to make a call.'
+          : 'Could not start the call. Please try again.'
+      );
+      cleanup();
+      setStatus('ended');
+      onEnd();
+    }
   };
 
   const cleanup = () => {
@@ -95,10 +112,15 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
 
   const endCall = async () => {
     cleanup();
-    if (signalId) {
-      await base44.entities.CallSignal.update(signalId, { status: 'ended' });
-    }
     setStatus('ended');
+    try {
+      if (signalId) {
+        await base44.entities.CallSignal.update(signalId, { status: 'ended' });
+      }
+    } catch (err) {
+      // The call is already torn down locally; just log if notifying the peer fails
+      console.error('Failed to signal call end:', err);
+    }
     onEnd();
   };
 

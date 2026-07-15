@@ -26,36 +26,44 @@ export default function NewChatDialog({ open, onClose, currentUser, onCreated })
     setLoading(true);
     setError('');
 
-    // Check if conversation already exists
-    const existing = await base44.entities.Conversation.filter({ participant_emails: currentUser.email });
-    const found = existing.find(c =>
-      !c.is_group && c.participant_emails?.map(e => e.toLowerCase()).includes(targetEmail)
-    );
-    if (found) {
-      onCreated(found.id);
-      reset();
-      return;
-    }
-
-    // Look up user by email
-    let targetName = targetEmail;
     try {
-      const users = await base44.entities.User.filter({ email: targetEmail });
-      if (users.length > 0) {
-        targetName = users[0].display_name || users[0].full_name || targetEmail;
+      // Check if conversation already exists
+      const existing = await base44.entities.Conversation.filter({ participant_emails: currentUser.email });
+      const found = existing.find(c =>
+        !c.is_group && c.participant_emails?.map(e => e.toLowerCase()).includes(targetEmail)
+      );
+      if (found) {
+        onCreated(found.id);
+        reset();
+        return;
       }
-    } catch (_) {}
 
-    const conv = await base44.entities.Conversation.create({
-      participant_emails: [currentUser.email, targetEmail],
-      participant_names: [currentUser.display_name || currentUser.full_name || currentUser.email, targetName],
-      last_message: '',
-      last_message_time: new Date().toISOString(),
-      unread_count: 0,
-    });
+      // Look up user by email (best-effort — fall back to the email as the name)
+      let targetName = targetEmail;
+      try {
+        const users = await base44.entities.User.filter({ email: targetEmail });
+        if (users.length > 0) {
+          targetName = users[0].display_name || users[0].full_name || targetEmail;
+        }
+      } catch (lookupErr) {
+        console.warn('User lookup failed, using email as name:', lookupErr);
+      }
 
-    onCreated(conv.id);
-    reset();
+      const conv = await base44.entities.Conversation.create({
+        participant_emails: [currentUser.email, targetEmail],
+        participant_names: [currentUser.display_name || currentUser.full_name || currentUser.email, targetName],
+        last_message: '',
+        last_message_time: new Date().toISOString(),
+        unread_count: 0,
+      });
+
+      onCreated(conv.id);
+      reset();
+    } catch (err) {
+      console.error('Failed to start conversation:', err);
+      setError('Could not start the conversation. Please try again.');
+      setLoading(false);
+    }
   };
 
   const reset = () => {

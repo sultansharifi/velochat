@@ -10,8 +10,13 @@ export default function MediaPreview({ file, onSend, onCancel }) {
 
   const handleSend = async () => {
     setSending(true);
-    await onSend(file, caption.trim());
-    setSending(false);
+    try {
+      await onSend(file, caption.trim());
+    } catch {
+      // onSend surfaces its own error; keep the preview open so the user can retry
+    } finally {
+      setSending(false);
+    }
   };
 
   return (

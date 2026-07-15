@@ -10,6 +10,7 @@ import ContactsTab from './tabs/ContactsTab';
 import CallsTab from './tabs/CallsTab';
 import SettingsTab from './tabs/SettingsTab';
 import { Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import IncomingCallModal from '../components/chat/IncomingCallModal.jsx';
 
 export default function ChatApp() {
@@ -98,12 +99,17 @@ export default function ChatApp() {
 
   const handleRefresh = async () => {
     if (!currentUser) return;
-    const convs = await base44.entities.Conversation.filter(
-      { participant_emails: currentUser.email },
-      '-last_message_time',
-      50
-    );
-    setConversations(convs);
+    try {
+      const convs = await base44.entities.Conversation.filter(
+        { participant_emails: currentUser.email },
+        '-last_message_time',
+        50
+      );
+      setConversations(convs);
+    } catch (err) {
+      console.error('Failed to refresh conversations:', err);
+      toast.error('Could not refresh conversations. Please try again.');
+    }
   };
 
   const handleSelectConversation = (id) => {
@@ -113,15 +119,20 @@ export default function ChatApp() {
   const handleBack = () => navigate('/');
 
   const handleSetupComplete = async () => {
-    const user = await base44.auth.me();
-    setCurrentUser(user);
-    const convs = await base44.entities.Conversation.filter(
-      { participant_emails: user.email },
-      '-last_message_time',
-      50
-    );
-    setConversations(convs);
-    setAuthState('ready');
+    try {
+      const user = await base44.auth.me();
+      setCurrentUser(user);
+      const convs = await base44.entities.Conversation.filter(
+        { participant_emails: user.email },
+        '-last_message_time',
+        50
+      );
+      setConversations(convs);
+      setAuthState('ready');
+    } catch (err) {
+      console.error('Failed to finish setup:', err);
+      toast.error('Something went wrong loading your chats. Please try again.');
+    }
   };
 
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unread_count || 0), 0);
