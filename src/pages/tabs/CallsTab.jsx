@@ -1,21 +1,9 @@
 import { useState, useEffect } from 'react';
 import { Phone, Video, PhoneIncoming, PhoneOutgoing, PhoneMissed, Plus } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
+import { getAvatarColor, getInitials } from '@/lib/avatar';
+import { formatDuration } from '@/lib/format';
 
-const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
-function getColor(name) {
-  let h = 0;
-  for (let i = 0; i < (name?.length || 0); i++) h = name.charCodeAt(i) + ((h << 5) - h);
-  return avatarColors[Math.abs(h) % avatarColors.length];
-}
-function getInitials(name) {
-  return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
-}
-function formatDuration(secs) {
-  if (!secs) return '';
-  const m = Math.floor(secs / 60), s = secs % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
 function formatDate(dateStr) {
   const d = new Date(dateStr);
   return d.toLocaleDateString([], { month: '2-digit', day: '2-digit' });
@@ -68,7 +56,7 @@ export default function CallsTab({ currentUser }) {
               const CallIcon = isMissed ? PhoneMissed : isOutgoing ? PhoneOutgoing : PhoneIncoming;
               return (
                 <div key={call.id} className="flex items-center gap-3 px-4 py-3 hover:bg-secondary/40 transition-colors">
-                  <div className={`w-11 h-11 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0 ${getColor(otherName)}`}>
+                  <div className={`w-11 h-11 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0 ${getAvatarColor(otherName)}`}>
                     {getInitials(otherName)}
                   </div>
                   <div className="flex-1 min-w-0">

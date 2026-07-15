@@ -1,16 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, Plus, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, Plus } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
-
-const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
-function getColor(name) {
-  let h = 0;
-  for (let i = 0; i < (name?.length || 0); i++) h = name.charCodeAt(i) + ((h << 5) - h);
-  return avatarColors[Math.abs(h) % avatarColors.length];
-}
-function getInitials(name) {
-  return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
-}
+import { getAvatarColor, getInitials } from '@/lib/avatar';
+import { getUserDisplayName, uploadFile } from '@/lib/chat';
 
 // ─── Full-screen Story Viewer ─────────────────────────────────────────────────
 function StoryViewer({ groups, startGroupIndex, currentUser, onClose }) {
@@ -83,7 +75,7 @@ function StoryViewer({ groups, startGroupIndex, currentUser, onClose }) {
       {/* Header */}
       <div className="absolute top-4 left-0 right-0 z-10 flex items-center justify-between px-4 pt-6">
         <div className="flex items-center gap-2">
-          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold ${getColor(group.name)}`}>
+          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold ${getAvatarColor(group.name)}`}>
             {group.photo ? <img src={group.photo} className="w-full h-full rounded-full object-cover" alt="" /> : getInitials(group.name)}
           </div>
           <div>
@@ -160,11 +152,11 @@ export default function StoriesBar({ currentUser }) {
     if (!file) return;
     setUploading(true);
     const isVideo = file.type.startsWith('video/');
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const file_url = await uploadFile(file);
     const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const newStory = await base44.entities.Story.create({
       user_email: currentUser.email,
-      user_name: currentUser.display_name || currentUser.full_name || currentUser.email,
+      user_name: getUserDisplayName(currentUser),
       user_photo: currentUser.profile_photo || null,
       file_url,
       media_type: isVideo ? 'video' : 'image',
@@ -219,8 +211,8 @@ export default function StoriesBar({ currentUser }) {
                 {currentUser?.profile_photo ? (
                   <img src={currentUser.profile_photo} alt="" className="w-full h-full object-cover" />
                 ) : (
-                  <div className={`w-full h-full flex items-center justify-center text-white font-bold ${getColor(currentUser?.display_name || currentUser?.full_name || '')}`}>
-                    {getInitials(currentUser?.display_name || currentUser?.full_name || '')}
+                  <div className={`w-full h-full flex items-center justify-center text-white font-bold ${getAvatarColor(getUserDisplayName(currentUser))}`}>
+                    {getInitials(getUserDisplayName(currentUser))}
                   </div>
                 )}
               </div>
@@ -251,7 +243,7 @@ export default function StoriesBar({ currentUser }) {
                         {group.photo ? (
                           <img src={group.photo} alt="" className="w-full h-full object-cover" />
                         ) : (
-                          <div className={`w-full h-full flex items-center justify-center text-white font-bold text-sm ${getColor(group.name)}`}>
+                          <div className={`w-full h-full flex items-center justify-center text-white font-bold text-sm ${getAvatarColor(group.name)}`}>
                             {getInitials(group.name)}
                           </div>
                         )}

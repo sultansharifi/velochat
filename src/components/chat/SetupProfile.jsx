@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { base44 } from '@/api/base44Client';
+import { uploadFile } from '@/lib/chat';
 import { Eye, EyeOff, Lock, User, MessageCircle, Loader2, Camera } from 'lucide-react';
 
 export default function SetupProfile({ onComplete }) {
@@ -69,7 +70,7 @@ export default function SetupProfile({ onComplete }) {
                   const file = e.target.files?.[0];
                   if (!file) return;
                   setPhotoLoading(true);
-                  const { file_url } = await base44.integrations.Core.UploadFile({ file });
+                  const file_url = await uploadFile(file);
                   setProfilePhoto(file_url);
                   setPhotoLoading(false);
                 }} />

@@ -1,19 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { base44 } from '@/api/base44Client';
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
-
-const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-
-const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
-function getColor(name) {
-  let h = 0;
-  for (let i = 0; i < (name?.length || 0); i++) h = name.charCodeAt(i) + ((h << 5) - h);
-  return avatarColors[Math.abs(h) % avatarColors.length];
-}
-function getInitials(name) {
-  return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
-}
+import { PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
+import { getAvatarColor, getInitials } from '@/lib/avatar';
+import { ICE_SERVERS } from '@/lib/webrtc';
 
 export default function CallModal({ type, contactName, contactEmail, currentUser, onEnd }) {
   const [status, setStatus] = useState('calling'); // calling | active | ended
@@ -122,7 +112,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
       {/* Avatar overlay when no video */}
       {(type === 'voice' || status === 'calling') && (
         <div className="flex flex-col items-center gap-4 z-10">
-          <div className={`w-24 h-24 rounded-full flex items-center justify-center text-white text-3xl font-bold ${getColor(contactName)}`}>
+          <div className={`w-24 h-24 rounded-full flex items-center justify-center text-white text-3xl font-bold ${getAvatarColor(contactName)}`}>
             {getInitials(contactName)}
           </div>
           <h2 className="text-white text-2xl font-semibold">{contactName}</h2>

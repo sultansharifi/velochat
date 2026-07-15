@@ -1,29 +1,10 @@
 import { ArrowLeft, Phone, MoreVertical, Search, Video } from 'lucide-react';
-
-const avatarColors = [
-  'bg-red-400', 'bg-blue-400', 'bg-green-400', 'bg-purple-400',
-  'bg-orange-400', 'bg-pink-400', 'bg-teal-400', 'bg-cyan-400'
-];
-
-function getAvatarColor(name) {
-  let hash = 0;
-  for (let i = 0; i < (name?.length || 0); i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return avatarColors[Math.abs(hash) % avatarColors.length];
-}
-
-function getInitials(name) {
-  return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
-}
+import { getAvatarColor, getInitials } from '@/lib/avatar';
+import { getConversationName } from '@/lib/chat';
 
 export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall }) {
   const isGroup = conversation?.is_group;
-  const otherName = isGroup
-    ? (conversation.group_name || 'Group')
-    : (conversation?.participant_names?.find((_, i) =>
-        conversation.participant_emails?.[i] !== currentUserEmail
-      ) || conversation?.participant_names?.[0] || 'Unknown');
+  const otherName = getConversationName(conversation, currentUserEmail);
   const memberCount = isGroup ? conversation?.participant_emails?.length : null;
 
   return (
