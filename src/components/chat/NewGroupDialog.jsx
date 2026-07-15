@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { X, Users, Camera, Loader2, Plus, Trash2 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
+import { X, Camera, Loader2, Plus, Trash2 } from 'lucide-react';
+import { client } from '@/api/client';
 
 export default function NewGroupDialog({ open, onClose, currentUser, onCreated }) {
   const [groupName, setGroupName] = useState('');
@@ -16,7 +16,7 @@ export default function NewGroupDialog({ open, onClose, currentUser, onCreated }
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoLoading(true);
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const { file_url } = await client.integrations.Core.UploadFile({ file });
     setGroupPhoto(file_url);
     setPhotoLoading(false);
   };
@@ -34,7 +34,7 @@ export default function NewGroupDialog({ open, onClose, currentUser, onCreated }
     const allEmails = [currentUser.email, ...members];
     const allNames = [currentUser.full_name || currentUser.email, ...members];
     const inviteLink = `group-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const group = await base44.entities.Conversation.create({
+    const group = await client.entities.Conversation.create({
       is_group: true,
       group_name: groupName.trim(),
       group_photo: groupPhoto || null,
@@ -47,7 +47,7 @@ export default function NewGroupDialog({ open, onClose, currentUser, onCreated }
       last_sender_email: currentUser.email,
     });
     // Post a system message
-    await base44.entities.Message.create({
+    await client.entities.Message.create({
       conversation_id: group.id,
       sender_email: currentUser.email,
       sender_name: currentUser.full_name || currentUser.email,

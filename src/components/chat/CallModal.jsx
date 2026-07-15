@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { base44 } from '@/api/base44Client';
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
+import { client } from '@/api/client';
+import { PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 
 const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
@@ -25,6 +25,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const pollRef = useRef(null);
+  const appliedCandidatesRef = useRef(new Set());
 
   useEffect(() => {
     startCall();
@@ -57,7 +58,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
       setTimeout(resolve, 3000);
     });
 
-    const signal = await base44.entities.CallSignal.create({
+    const signal = await client.entities.CallSignal.create({
       caller_email: currentUser.email,
       callee_email: contactEmail,
       caller_name: currentUser.full_name || currentUser.email,
@@ -70,7 +71,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
 
     // Poll for answer
     pollRef.current = setInterval(async () => {
-      const updated = await base44.entities.CallSignal.filter({ id: signal.id });
+      const updated = await client.entities.CallSignal.filter({ id: signal.id });
       const s = updated[0];
       if (!s) return;
       if (s.status === 'rejected' || s.status === 'ended') {
@@ -79,10 +80,20 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
         setTimeout(onEnd, 1500);
         return;
       }
-      if (s.answer_sdp && pc.signalingState !== 'stable') {
-        clearInterval(pollRef.current);
+      if (s.answer_sdp && !pc.remoteDescription) {
         await pc.setRemoteDescription(JSON.parse(s.answer_sdp));
         setStatus('active');
+      }
+      if (s.callee_ice && pc.remoteDescription) {
+        for (const candidate of JSON.parse(s.callee_ice)) {
+          const key = JSON.stringify(candidate);
+          if (!appliedCandidatesRef.current.has(key)) {
+            appliedCandidatesRef.current.add(key);
+            try {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            } catch {}
+          }
+        }
       }
     }, 2000);
   };
@@ -96,7 +107,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   const endCall = async () => {
     cleanup();
     if (signalId) {
-      await base44.entities.CallSignal.update(signalId, { status: 'ended' });
+      await client.entities.CallSignal.update(signalId, { status: 'ended' });
     }
     setStatus('ended');
     onEnd();

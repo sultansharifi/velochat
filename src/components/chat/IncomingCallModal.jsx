@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { base44 } from '@/api/base44Client';
+import { client } from '@/api/client';
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 
 const ICE_SERVERS = { iceServers: [
@@ -33,7 +33,7 @@ export default function IncomingCallModal({ signal, onClose }) {
 
   useEffect(() => {
     // Watch for caller hanging up during ringing
-    const unsub = base44.entities.CallSignal.subscribe((event) => {
+    const unsub = client.entities.CallSignal.subscribe((event) => {
       if (event.id !== signal.id) return;
       if (event.data?.status === 'ended' || event.data?.status === 'rejected') {
         doCleanup(); onClose();
@@ -90,18 +90,18 @@ export default function IncomingCallModal({ signal, onClose }) {
       pc.onicecandidate = async (e) => {
         if (e.candidate) {
           calleeCandidates.push(e.candidate.toJSON());
-          await base44.entities.CallSignal.update(signal.id, { callee_ice: JSON.stringify(calleeCandidates) });
+          await client.entities.CallSignal.update(signal.id, { callee_ice: JSON.stringify(calleeCandidates) });
         }
       };
 
-      await base44.entities.CallSignal.update(signal.id, {
+      await client.entities.CallSignal.update(signal.id, {
         answer_sdp: JSON.stringify(pc.localDescription),
         status: 'active',
       });
 
       // Replace subscription: watch for caller end + new caller ICE candidates
       unsubRef.current?.();
-      const newUnsub = base44.entities.CallSignal.subscribe(async (event) => {
+      const newUnsub = client.entities.CallSignal.subscribe(async (event) => {
         if (event.id !== signal.id) return;
         const d = event.data;
         if (d?.status === 'ended') { doCleanup(); onClose(); return; }
@@ -124,12 +124,12 @@ export default function IncomingCallModal({ signal, onClose }) {
   };
 
   const handleReject = async () => {
-    await base44.entities.CallSignal.update(signal.id, { status: 'rejected' });
+    await client.entities.CallSignal.update(signal.id, { status: 'rejected' });
     doCleanup(); onClose();
   };
 
   const handleEnd = async () => {
-    await base44.entities.CallSignal.update(signal.id, { status: 'ended' });
+    await client.entities.CallSignal.update(signal.id, { status: 'ended' });
     doCleanup(); onClose();
   };
 

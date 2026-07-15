@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, useMotionValue, animate } from 'framer-motion';
-import { base44 } from '@/api/base44Client';
+import { client } from '@/api/client';
 import ChatHeader from './ChatHeader';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
@@ -25,7 +25,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
 
   // Subscribe to real-time message updates
   useEffect(() => {
-    const unsubscribe = base44.entities.Message.subscribe((event) => {
+    const unsubscribe = client.entities.Message.subscribe((event) => {
       if (event.data?.conversation_id !== conversationId) return;
       if (event.type === 'create') {
         setMessages(prev => {
@@ -65,7 +65,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const loadMessages = () => {
     if (!conversationId) return;
     setLoading(true);
-    base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
+    client.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
       .then(setMessages)
       .finally(() => setLoading(false));
   };
@@ -86,7 +86,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     };
     setMessages(prev => [...prev, optimistic]);
 
-    const msg = await base44.entities.Message.create({
+    const msg = await client.entities.Message.create({
       conversation_id: conversationId,
       sender_email: currentUser.email,
       sender_name: currentUser.full_name || currentUser.email,
@@ -98,7 +98,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     // Replace temp with real message (subscription may also do this, but ensure it's replaced)
     setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
 
-    await base44.entities.Conversation.update(conversationId, {
+    await client.entities.Conversation.update(conversationId, {
       last_message: content,
       last_message_time: new Date().toISOString(),
       last_sender_email: currentUser.email,
@@ -109,9 +109,9 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
 
   const handleSendMedia = async (file, caption) => {
     const isVideo = file.type.startsWith('video/');
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const { file_url } = await client.integrations.Core.UploadFile({ file });
     const content = caption || (isVideo ? '🎥 Video' : '🖼 Image');
-    const msg = await base44.entities.Message.create({
+    const msg = await client.entities.Message.create({
       conversation_id: conversationId,
       sender_email: currentUser.email,
       sender_name: currentUser.full_name || currentUser.email,
@@ -121,7 +121,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       read_by: [currentUser.email],
     });
     setMessages(prev => [...prev, msg]);
-    await base44.entities.Conversation.update(conversationId, {
+    await client.entities.Conversation.update(conversationId, {
       last_message: content,
       last_message_time: new Date().toISOString(),
       last_sender_email: currentUser.email,
@@ -130,9 +130,9 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   };
 
   const handleSendVoice = async (file, duration) => {
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const { file_url } = await client.integrations.Core.UploadFile({ file });
     const content = `🎤 Voice message (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')})`;
-    const msg = await base44.entities.Message.create({
+    const msg = await client.entities.Message.create({
       conversation_id: conversationId,
       sender_email: currentUser.email,
       sender_name: currentUser.full_name || currentUser.email,
@@ -142,7 +142,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       read_by: [currentUser.email],
     });
     setMessages(prev => [...prev, msg]);
-    await base44.entities.Conversation.update(conversationId, {
+    await client.entities.Conversation.update(conversationId, {
       last_message: content,
       last_message_time: new Date().toISOString(),
       last_sender_email: currentUser.email,
@@ -151,7 +151,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   };
 
   const handlePullRefresh = async () => {
-    await base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
+    await client.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
       .then(setMessages);
     animate(pullY, 0, { type: 'spring', stiffness: 300, damping: 30 });
   };

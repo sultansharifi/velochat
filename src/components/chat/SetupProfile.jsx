@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { base44 } from '@/api/base44Client';
+import { client } from '@/api/client';
 import { Eye, EyeOff, Lock, User, MessageCircle, Loader2, Camera } from 'lucide-react';
 
 export default function SetupProfile({ onComplete }) {
@@ -22,7 +22,7 @@ export default function SetupProfile({ onComplete }) {
 
     setLoading(true);
     try {
-      await base44.auth.updateMe({
+      await client.auth.updateMe({
         display_name: displayName.trim(),
         app_password: password,
         profile_setup_done: true,
@@ -69,7 +69,7 @@ export default function SetupProfile({ onComplete }) {
                   const file = e.target.files?.[0];
                   if (!file) return;
                   setPhotoLoading(true);
-                  const { file_url } = await base44.integrations.Core.UploadFile({ file });
+                  const { file_url } = await client.integrations.Core.UploadFile({ file });
                   setProfilePhoto(file_url);
                   setPhotoLoading(false);
                 }} />

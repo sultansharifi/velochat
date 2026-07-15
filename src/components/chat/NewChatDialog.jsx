@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { base44 } from '@/api/base44Client';
-import { UserPlus, Loader2, CheckCircle } from 'lucide-react';
+import { client } from '@/api/client';
+import { UserPlus, Loader2 } from 'lucide-react';
 
 export default function NewChatDialog({ open, onClose, currentUser, onCreated }) {
   const [email, setEmail] = useState('');
@@ -27,7 +27,7 @@ export default function NewChatDialog({ open, onClose, currentUser, onCreated })
     setError('');
 
     // Check if conversation already exists
-    const existing = await base44.entities.Conversation.filter({ participant_emails: currentUser.email });
+    const existing = await client.entities.Conversation.filter({ participant_emails: currentUser.email });
     const found = existing.find(c =>
       !c.is_group && c.participant_emails?.map(e => e.toLowerCase()).includes(targetEmail)
     );
@@ -40,13 +40,13 @@ export default function NewChatDialog({ open, onClose, currentUser, onCreated })
     // Look up user by email
     let targetName = targetEmail;
     try {
-      const users = await base44.entities.User.filter({ email: targetEmail });
+      const users = await client.entities.User.filter({ email: targetEmail });
       if (users.length > 0) {
         targetName = users[0].display_name || users[0].full_name || targetEmail;
       }
     } catch (_) {}
 
-    const conv = await base44.entities.Conversation.create({
+    const conv = await client.entities.Conversation.create({
       participant_emails: [currentUser.email, targetEmail],
       participant_names: [currentUser.display_name || currentUser.full_name || currentUser.email, targetName],
       last_message: '',
