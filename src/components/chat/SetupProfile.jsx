@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { base44 } from '@/api/base44Client';
+import { hashPassword } from '@/lib/password';
 import { Eye, EyeOff, Lock, User, MessageCircle, Loader2, Camera } from 'lucide-react';
 
 export default function SetupProfile({ onComplete }) {
@@ -24,7 +25,7 @@ export default function SetupProfile({ onComplete }) {
     try {
       await base44.auth.updateMe({
         display_name: displayName.trim(),
-        app_password: password,
+        app_password: await hashPassword(password),
         profile_setup_done: true,
         profile_photo: profilePhoto || null,
       });
