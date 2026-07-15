@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { toast } from 'sonner';
 import { base44 } from '@/api/base44Client';
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 
@@ -79,7 +80,7 @@ export default function IncomingCallModal({ signal, onClose }) {
         const key = JSON.stringify(c);
         if (!appliedRef.current.has(key)) {
           appliedRef.current.add(key);
-          try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
+          try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) { console.warn('Failed to add ICE candidate:', e); }
         }
       }
 
@@ -90,7 +91,11 @@ export default function IncomingCallModal({ signal, onClose }) {
       pc.onicecandidate = async (e) => {
         if (e.candidate) {
           calleeCandidates.push(e.candidate.toJSON());
-          await base44.entities.CallSignal.update(signal.id, { callee_ice: JSON.stringify(calleeCandidates) });
+          try {
+            await base44.entities.CallSignal.update(signal.id, { callee_ice: JSON.stringify(calleeCandidates) });
+          } catch (err) {
+            console.warn('Failed to publish ICE candidate:', err);
+          }
         }
       };
 
@@ -110,7 +115,7 @@ export default function IncomingCallModal({ signal, onClose }) {
             const key = JSON.stringify(c);
             if (!appliedRef.current.has(key)) {
               appliedRef.current.add(key);
-              try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
+              try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) { console.warn('Failed to add ICE candidate:', e); }
             }
           }
         }
@@ -119,18 +124,34 @@ export default function IncomingCallModal({ signal, onClose }) {
       setPhase('active');
 
     } catch (err) {
+      console.error('Failed to accept call:', err);
+      toast.error(
+        err?.name === 'NotAllowedError'
+          ? 'Camera/microphone access is required to answer the call.'
+          : 'Could not connect the call. Please try again.'
+      );
       setPhase('ringing');
     }
   };
 
   const handleReject = async () => {
-    await base44.entities.CallSignal.update(signal.id, { status: 'rejected' });
-    doCleanup(); onClose();
+    try {
+      await base44.entities.CallSignal.update(signal.id, { status: 'rejected' });
+    } catch (err) {
+      console.error('Failed to reject call:', err);
+    } finally {
+      doCleanup(); onClose();
+    }
   };
 
   const handleEnd = async () => {
-    await base44.entities.CallSignal.update(signal.id, { status: 'ended' });
-    doCleanup(); onClose();
+    try {
+      await base44.entities.CallSignal.update(signal.id, { status: 'ended' });
+    } catch (err) {
+      console.error('Failed to end call:', err);
+    } finally {
+      doCleanup(); onClose();
+    }
   };
 
   const toggleMute = () => {

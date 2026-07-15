@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 import { X, Plus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 
@@ -36,7 +37,10 @@ function StoryViewer({ groups, startGroupIndex, currentUser, onClose }) {
     if (story && currentUser?.email && !story.viewed_by?.includes(currentUser.email)) {
       base44.entities.Story.update(story.id, {
         viewed_by: [...(story.viewed_by || []), currentUser.email]
-      }).catch(() => {});
+      }).catch((err) => {
+        // Marking a story as viewed is best-effort; log but don't disrupt playback
+        console.warn('Failed to mark story as viewed:', err);
+      });
     }
     return () => clearInterval(timerRef.current);
   }, [groupIdx, storyIdx]);
@@ -150,9 +154,14 @@ export default function StoriesBar({ currentUser }) {
 
   const loadStories = async () => {
     const now = new Date();
-    const all = await base44.entities.Story.list('-created_date', 100);
-    const active = all.filter(s => !s.expires_at || new Date(s.expires_at) > now);
-    setStories(active);
+    try {
+      const all = await base44.entities.Story.list('-created_date', 100);
+      const active = all.filter(s => !s.expires_at || new Date(s.expires_at) > now);
+      setStories(active);
+    } catch (err) {
+      console.error('Failed to load stories:', err);
+      toast.error('Could not load stories.');
+    }
   };
 
   const handleUpload = async (e) => {
@@ -160,20 +169,26 @@ export default function StoriesBar({ currentUser }) {
     if (!file) return;
     setUploading(true);
     const isVideo = file.type.startsWith('video/');
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
-    const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    const newStory = await base44.entities.Story.create({
-      user_email: currentUser.email,
-      user_name: currentUser.display_name || currentUser.full_name || currentUser.email,
-      user_photo: currentUser.profile_photo || null,
-      file_url,
-      media_type: isVideo ? 'video' : 'image',
-      viewed_by: [currentUser.email],
-      expires_at: expires,
-    });
-    setStories(prev => [newStory, ...prev]);
-    setUploading(false);
-    e.target.value = '';
+    try {
+      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const newStory = await base44.entities.Story.create({
+        user_email: currentUser.email,
+        user_name: currentUser.display_name || currentUser.full_name || currentUser.email,
+        user_photo: currentUser.profile_photo || null,
+        file_url,
+        media_type: isVideo ? 'video' : 'image',
+        viewed_by: [currentUser.email],
+        expires_at: expires,
+      });
+      setStories(prev => [newStory, ...prev]);
+    } catch (err) {
+      console.error('Failed to upload story:', err);
+      toast.error('Failed to upload story. Please try again.');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
   };
 
   // Group stories by user

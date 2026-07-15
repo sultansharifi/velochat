@@ -69,9 +69,15 @@ export default function SetupProfile({ onComplete }) {
                   const file = e.target.files?.[0];
                   if (!file) return;
                   setPhotoLoading(true);
-                  const { file_url } = await base44.integrations.Core.UploadFile({ file });
-                  setProfilePhoto(file_url);
-                  setPhotoLoading(false);
+                  try {
+                    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+                    setProfilePhoto(file_url);
+                  } catch (err) {
+                    console.error('Failed to upload profile photo:', err);
+                    setError('Failed to upload photo. Please try again.');
+                  } finally {
+                    setPhotoLoading(false);
+                  }
                 }} />
               </label>
             </div>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { X, Users, Camera, Loader2, Plus, Trash2 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 
@@ -16,9 +17,15 @@ export default function NewGroupDialog({ open, onClose, currentUser, onCreated }
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoLoading(true);
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
-    setGroupPhoto(file_url);
-    setPhotoLoading(false);
+    try {
+      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      setGroupPhoto(file_url);
+    } catch (err) {
+      console.error('Failed to upload group photo:', err);
+      toast.error('Failed to upload photo. Please try again.');
+    } finally {
+      setPhotoLoading(false);
+    }
   };
 
   const addMember = () => {
@@ -34,33 +41,39 @@ export default function NewGroupDialog({ open, onClose, currentUser, onCreated }
     const allEmails = [currentUser.email, ...members];
     const allNames = [currentUser.full_name || currentUser.email, ...members];
     const inviteLink = `group-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const group = await base44.entities.Conversation.create({
-      is_group: true,
-      group_name: groupName.trim(),
-      group_photo: groupPhoto || null,
-      group_admin_email: currentUser.email,
-      participant_emails: allEmails,
-      participant_names: allNames,
-      invite_link: inviteLink,
-      last_message: 'Group created',
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
-    // Post a system message
-    await base44.entities.Message.create({
-      conversation_id: group.id,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content: `${currentUser.full_name || currentUser.email} created the group "${groupName.trim()}"`,
-      message_type: 'text',
-      read_by: [currentUser.email],
-    });
-    setLoading(false);
-    onCreated(group.id);
-    onClose();
-    setGroupName('');
-    setGroupPhoto('');
-    setMembers([]);
+    try {
+      const group = await base44.entities.Conversation.create({
+        is_group: true,
+        group_name: groupName.trim(),
+        group_photo: groupPhoto || null,
+        group_admin_email: currentUser.email,
+        participant_emails: allEmails,
+        participant_names: allNames,
+        invite_link: inviteLink,
+        last_message: 'Group created',
+        last_message_time: new Date().toISOString(),
+        last_sender_email: currentUser.email,
+      });
+      // Post a system message
+      await base44.entities.Message.create({
+        conversation_id: group.id,
+        sender_email: currentUser.email,
+        sender_name: currentUser.full_name || currentUser.email,
+        content: `${currentUser.full_name || currentUser.email} created the group "${groupName.trim()}"`,
+        message_type: 'text',
+        read_by: [currentUser.email],
+      });
+      onCreated(group.id);
+      onClose();
+      setGroupName('');
+      setGroupPhoto('');
+      setMembers([]);
+    } catch (err) {
+      console.error('Failed to create group:', err);
+      toast.error('Failed to create group. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

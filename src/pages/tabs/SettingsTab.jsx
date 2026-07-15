@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { base44 } from '@/api/base44Client';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel,
@@ -30,24 +31,41 @@ export default function SettingsTab({ currentUser, onTabChange }) {
   const handleLogout = () => base44.auth.logout();
 
   const handleDeleteAccount = async () => {
-    await base44.auth.updateMe({ deleted: true });
-    base44.auth.logout();
+    try {
+      await base44.auth.updateMe({ deleted: true });
+      base44.auth.logout();
+    } catch (err) {
+      console.error('Failed to delete account:', err);
+      toast.error('Failed to delete account. Please try again.');
+    }
   };
 
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoLoading(true);
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
-    await base44.auth.updateMe({ profile_photo: file_url });
-    setPhotoLoading(false);
+    try {
+      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      await base44.auth.updateMe({ profile_photo: file_url });
+    } catch (err) {
+      console.error('Failed to update profile photo:', err);
+      toast.error('Failed to update profile photo. Please try again.');
+    } finally {
+      setPhotoLoading(false);
+    }
   };
 
   const handleSaveProfile = async () => {
     setSaving(true);
-    await base44.auth.updateMe({ display_name: displayName, bio });
-    setSaving(false);
-    setEditingProfile(false);
+    try {
+      await base44.auth.updateMe({ display_name: displayName, bio });
+      setEditingProfile(false);
+    } catch (err) {
+      console.error('Failed to save profile:', err);
+      toast.error('Failed to save profile. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const menuItems = [

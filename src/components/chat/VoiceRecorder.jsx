@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { toast } from 'sonner';
 import { Mic, Square, Send, Trash2, Loader2 } from 'lucide-react';
 
 export default function VoiceRecorder({ onSend, onCancel }) {
@@ -22,7 +23,15 @@ export default function VoiceRecorder({ onSend, onCancel }) {
   }, []);
 
   const startRecording = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      console.error('Microphone access failed:', err);
+      toast.error('Could not access the microphone. Please check permissions.');
+      onCancel();
+      return;
+    }
     const mr = new MediaRecorder(stream);
     mediaRecorderRef.current = mr;
     chunksRef.current = [];
@@ -50,8 +59,13 @@ export default function VoiceRecorder({ onSend, onCancel }) {
     if (!audioBlob) return;
     setSending(true);
     const file = new File([audioBlob], 'voice-message.webm', { type: 'audio/webm' });
-    await onSend(file, duration);
-    setSending(false);
+    try {
+      await onSend(file, duration);
+    } catch {
+      // onSend surfaces its own error; keep the recording so the user can retry
+    } finally {
+      setSending(false);
+    }
   };
 
   const formatDuration = (s) => {

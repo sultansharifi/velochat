@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, useMotionValue, animate } from 'framer-motion';
+import { toast } from 'sonner';
 import { base44 } from '@/api/base44Client';
 import ChatHeader from './ChatHeader';
 import MessageBubble from './MessageBubble';
@@ -67,6 +68,10 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     setLoading(true);
     base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
       .then(setMessages)
+      .catch((err) => {
+        console.error('Failed to load messages:', err);
+        toast.error('Could not load messages. Please try again.');
+      })
       .finally(() => setLoading(false));
   };
 
@@ -86,74 +91,101 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     };
     setMessages(prev => [...prev, optimistic]);
 
-    const msg = await base44.entities.Message.create({
-      conversation_id: conversationId,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content,
-      message_type: 'text',
-      read_by: [currentUser.email],
-    });
+    try {
+      const msg = await base44.entities.Message.create({
+        conversation_id: conversationId,
+        sender_email: currentUser.email,
+        sender_name: currentUser.full_name || currentUser.email,
+        content,
+        message_type: 'text',
+        read_by: [currentUser.email],
+      });
 
-    // Replace temp with real message (subscription may also do this, but ensure it's replaced)
-    setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
+      // Replace temp with real message (subscription may also do this, but ensure it's replaced)
+      setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
 
-    await base44.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
-
-    setSending(false);
+      await base44.entities.Conversation.update(conversationId, {
+        last_message: content,
+        last_message_time: new Date().toISOString(),
+        last_sender_email: currentUser.email,
+      });
+    } catch (err) {
+      console.error('Failed to send message:', err);
+      // Roll back the optimistic message so the UI reflects reality
+      setMessages(prev => prev.filter(m => m.id !== tempId));
+      toast.error('Message failed to send. Please try again.');
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleSendMedia = async (file, caption) => {
     const isVideo = file.type.startsWith('video/');
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
-    const content = caption || (isVideo ? '🎥 Video' : '🖼 Image');
-    const msg = await base44.entities.Message.create({
-      conversation_id: conversationId,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content,
-      message_type: isVideo ? 'video' : 'image',
-      file_url,
-      read_by: [currentUser.email],
-    });
-    setMessages(prev => [...prev, msg]);
-    await base44.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
-    setPendingFile(null);
+    try {
+      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const content = caption || (isVideo ? '🎥 Video' : '🖼 Image');
+      const msg = await base44.entities.Message.create({
+        conversation_id: conversationId,
+        sender_email: currentUser.email,
+        sender_name: currentUser.full_name || currentUser.email,
+        content,
+        message_type: isVideo ? 'video' : 'image',
+        file_url,
+        read_by: [currentUser.email],
+      });
+      setMessages(prev => [...prev, msg]);
+      await base44.entities.Conversation.update(conversationId, {
+        last_message: content,
+        last_message_time: new Date().toISOString(),
+        last_sender_email: currentUser.email,
+      });
+      setPendingFile(null);
+    } catch (err) {
+      console.error('Failed to send media:', err);
+      toast.error('Failed to send media. Please try again.');
+      // Re-throw so the preview keeps its state and resets its spinner
+      throw err;
+    }
   };
 
   const handleSendVoice = async (file, duration) => {
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
-    const content = `🎤 Voice message (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')})`;
-    const msg = await base44.entities.Message.create({
-      conversation_id: conversationId,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content,
-      message_type: 'audio',
-      file_url,
-      read_by: [currentUser.email],
-    });
-    setMessages(prev => [...prev, msg]);
-    await base44.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
-    setShowVoiceRecorder(false);
+    try {
+      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const content = `🎤 Voice message (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')})`;
+      const msg = await base44.entities.Message.create({
+        conversation_id: conversationId,
+        sender_email: currentUser.email,
+        sender_name: currentUser.full_name || currentUser.email,
+        content,
+        message_type: 'audio',
+        file_url,
+        read_by: [currentUser.email],
+      });
+      setMessages(prev => [...prev, msg]);
+      await base44.entities.Conversation.update(conversationId, {
+        last_message: content,
+        last_message_time: new Date().toISOString(),
+        last_sender_email: currentUser.email,
+      });
+      setShowVoiceRecorder(false);
+    } catch (err) {
+      console.error('Failed to send voice message:', err);
+      toast.error('Failed to send voice message. Please try again.');
+      // Re-throw so the recorder keeps its state and resets its spinner
+      throw err;
+    }
   };
 
   const handlePullRefresh = async () => {
-    await base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
-      .then(setMessages);
-    animate(pullY, 0, { type: 'spring', stiffness: 300, damping: 30 });
+    try {
+      const msgs = await base44.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100);
+      setMessages(msgs);
+    } catch (err) {
+      console.error('Failed to refresh messages:', err);
+      toast.error('Could not refresh messages. Please try again.');
+    } finally {
+      animate(pullY, 0, { type: 'spring', stiffness: 300, damping: 30 });
+    }
   };
 
   const contactName = conversation?.is_group

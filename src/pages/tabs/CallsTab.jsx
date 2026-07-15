@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { toast } from 'sonner';
 import { Phone, Video, PhoneIncoming, PhoneOutgoing, PhoneMissed, Plus } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 
@@ -28,6 +29,10 @@ export default function CallsTab({ currentUser }) {
   useEffect(() => {
     base44.entities.Call.filter({}, '-created_date', 30)
       .then(all => setCalls(all.filter(c => c.caller_email === currentUser?.email || c.callee_email === currentUser?.email)))
+      .catch((err) => {
+        console.error('Failed to load call history:', err);
+        toast.error('Could not load call history.');
+      })
       .finally(() => setLoading(false));
   }, [currentUser]);
 
