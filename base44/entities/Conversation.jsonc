@@ -58,5 +58,28 @@
   "required": [
     "participant_emails",
     "participant_names"
-  ]
+  ],
+  "rls": {
+    "read": {
+      "data.participant_emails": {
+        "$in": [
+          "{{user.email}}"
+        ]
+      }
+    },
+    "update": {
+      "data.participant_emails": {
+        "$in": [
+          "{{user.email}}"
+        ]
+      }
+    },
+    "delete": {
+      "data.participant_emails": {
+        "$in": [
+          "{{user.email}}"
+        ]
+      }
+    }
+  }
 }

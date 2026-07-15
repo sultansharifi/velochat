@@ -46,5 +46,37 @@
   "required": [
     "caller_email",
     "callee_email"
-  ]
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "data.caller_email": "{{user.email}}"
+        },
+        {
+          "data.callee_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.caller_email": "{{user.email}}"
+        },
+        {
+          "data.callee_email": "{{user.email}}"
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.caller_email": "{{user.email}}"
+        },
+        {
+          "data.callee_email": "{{user.email}}"
+        }
+      ]
+    }
+  }
 }

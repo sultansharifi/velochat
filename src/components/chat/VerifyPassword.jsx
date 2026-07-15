@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Lock, Eye, EyeOff, MessageCircle } from 'lucide-react';
+import { verifyPassword } from '@/lib/password';
 
 export default function VerifyPassword({ userName, correctPassword, onVerified }) {
   const [input, setInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (input === correctPassword) {
+    if (await verifyPassword(input, correctPassword)) {
       sessionStorage.setItem('chat_verified', 'true');
       onVerified();
     } else {
