@@ -8,6 +8,8 @@ import MediaPreview from './MediaPreview';
 import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
+import { getConversationName, updateConversationPreview, uploadFile } from '@/lib/chat';
+import { formatDuration } from '@/lib/format';
 
 export default function ChatWindow({ conversationId, conversation, currentUser, onBack }) {
   const [messages, setMessages] = useState([]);
@@ -98,55 +100,36 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     // Replace temp with real message (subscription may also do this, but ensure it's replaced)
     setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
 
-    await base44.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
+    await updateConversationPreview(conversationId, content, currentUser.email);
 
     setSending(false);
   };
 
-  const handleSendMedia = async (file, caption) => {
-    const isVideo = file.type.startsWith('video/');
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
-    const content = caption || (isVideo ? '🎥 Video' : '🖼 Image');
+  const sendMediaMessage = async (file, messageType, content) => {
+    const file_url = await uploadFile(file);
     const msg = await base44.entities.Message.create({
       conversation_id: conversationId,
       sender_email: currentUser.email,
       sender_name: currentUser.full_name || currentUser.email,
       content,
-      message_type: isVideo ? 'video' : 'image',
+      message_type: messageType,
       file_url,
       read_by: [currentUser.email],
     });
     setMessages(prev => [...prev, msg]);
-    await base44.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
+    await updateConversationPreview(conversationId, content, currentUser.email);
+  };
+
+  const handleSendMedia = async (file, caption) => {
+    const isVideo = file.type.startsWith('video/');
+    const content = caption || (isVideo ? '🎥 Video' : '🖼 Image');
+    await sendMediaMessage(file, isVideo ? 'video' : 'image', content);
     setPendingFile(null);
   };
 
   const handleSendVoice = async (file, duration) => {
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
-    const content = `🎤 Voice message (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')})`;
-    const msg = await base44.entities.Message.create({
-      conversation_id: conversationId,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content,
-      message_type: 'audio',
-      file_url,
-      read_by: [currentUser.email],
-    });
-    setMessages(prev => [...prev, msg]);
-    await base44.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
+    const content = `🎤 Voice message (${formatDuration(duration)})`;
+    await sendMediaMessage(file, 'audio', content);
     setShowVoiceRecorder(false);
   };
 
@@ -156,11 +139,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     animate(pullY, 0, { type: 'spring', stiffness: 300, damping: 30 });
   };
 
-  const contactName = conversation?.is_group
-    ? (conversation.group_name || 'Group')
-    : (conversation?.participant_names?.find((_, i) =>
-        conversation?.participant_emails?.[i] !== currentUser?.email
-      ) || conversation?.participant_names?.[0] || 'Unknown');
+  const contactName = getConversationName(conversation, currentUser?.email);
 
   const contactEmail = conversation?.participant_emails?.find(e => e !== currentUser?.email) || '';
 

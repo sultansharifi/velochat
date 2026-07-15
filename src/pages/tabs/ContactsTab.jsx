@@ -1,16 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Search, UserPlus, Clock } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
-
-const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
-function getColor(name) {
-  let h = 0;
-  for (let i = 0; i < (name?.length || 0); i++) h = name.charCodeAt(i) + ((h << 5) - h);
-  return avatarColors[Math.abs(h) % avatarColors.length];
-}
-function getInitials(name) {
-  return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
-}
+import { getAvatarColor, getInitials } from '@/lib/avatar';
 
 export default function ContactsTab({ currentUser, conversations, onOpenChat }) {
   const [search, setSearch] = useState('');
@@ -83,7 +73,7 @@ export default function ContactsTab({ currentUser, conversations, onOpenChat }) 
                 onClick={() => conv && onOpenChat(conv.id)}
                 className="w-full flex items-center gap-3 px-4 py-3 hover:bg-secondary/50 transition-colors"
               >
-                <div className={`w-11 h-11 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0 ${getColor(contact.name)}`}>
+                <div className={`w-11 h-11 rounded-full flex items-center justify-center text-white font-semibold text-sm flex-shrink-0 ${getAvatarColor(contact.name)}`}>
                   {getInitials(contact.name)}
                 </div>
                 <div className="flex-1 text-left min-w-0">

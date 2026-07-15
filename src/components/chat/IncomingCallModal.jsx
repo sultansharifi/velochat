@@ -2,21 +2,9 @@ import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { base44 } from '@/api/base44Client';
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
-
-const ICE_SERVERS = { iceServers: [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-]};
-
-function getColor(name) {
-  const colors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
-  let h = 0;
-  for (let i = 0; i < (name?.length || 0); i++) h = name.charCodeAt(i) + ((h << 5) - h);
-  return colors[Math.abs(h) % colors.length];
-}
-function getInitials(name) {
-  return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
-}
+import { getAvatarColor, getInitials } from '@/lib/avatar';
+import { formatDuration } from '@/lib/format';
+import { ICE_SERVERS } from '@/lib/webrtc';
 
 export default function IncomingCallModal({ signal, onClose }) {
   const [phase, setPhase] = useState('ringing'); // ringing | connecting | active
@@ -142,14 +130,13 @@ export default function IncomingCallModal({ signal, onClose }) {
     if (t) { t.enabled = videoOff; setVideoOff(!videoOff); }
   };
 
-  const fmt = (s) => `${Math.floor(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}`;
   const callerName = signal.caller_name || signal.caller_email;
 
   if (phase === 'ringing') {
     return createPortal(
       <div className="fixed inset-0 z-50 bg-slate-900/95 flex flex-col items-center justify-center gap-10">
         <div className="flex flex-col items-center gap-4">
-          <div className={`w-28 h-28 rounded-full flex items-center justify-center text-white text-3xl font-bold shadow-2xl ${getColor(callerName)}`}>
+          <div className={`w-28 h-28 rounded-full flex items-center justify-center text-white text-3xl font-bold shadow-2xl ${getAvatarColor(callerName)}`}>
             {getInitials(callerName)}
           </div>
           <h2 className="text-white text-2xl font-semibold">{callerName}</h2>
@@ -187,12 +174,12 @@ export default function IncomingCallModal({ signal, onClose }) {
 
       <div className="relative z-10 flex flex-col h-full items-center justify-between py-16 bg-black/40">
         <div className="flex flex-col items-center gap-4">
-          <div className={`w-28 h-28 rounded-full flex items-center justify-center text-white text-3xl font-bold shadow-2xl ${getColor(callerName)}`}>
+          <div className={`w-28 h-28 rounded-full flex items-center justify-center text-white text-3xl font-bold shadow-2xl ${getAvatarColor(callerName)}`}>
             {getInitials(callerName)}
           </div>
           <div className="text-center">
             <h2 className="text-white text-2xl font-semibold">{callerName}</h2>
-            <p className="text-white/70 text-sm mt-1">{phase === 'connecting' ? 'Connecting...' : fmt(duration)}</p>
+            <p className="text-white/70 text-sm mt-1">{phase === 'connecting' ? 'Connecting...' : formatDuration(duration, { padMinutes: true })}</p>
           </div>
         </div>
 

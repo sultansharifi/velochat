@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
+import { fetchUserConversations, getUserDisplayName } from '@/lib/chat';
 import SetupProfile from '../components/chat/SetupProfile';
 import VerifyPassword from '../components/chat/VerifyPassword';
 import WelcomeScreen from '../components/chat/WelcomeScreen';
@@ -48,11 +49,7 @@ export default function ChatApp() {
         return;
       }
 
-      const convs = await base44.entities.Conversation.filter(
-        { participant_emails: user.email },
-        '-last_message_time',
-        50
-      );
+      const convs = await fetchUserConversations(user.email);
       setConversations(convs);
       setAuthState('ready');
       setLoading(false);
@@ -98,11 +95,7 @@ export default function ChatApp() {
 
   const handleRefresh = async () => {
     if (!currentUser) return;
-    const convs = await base44.entities.Conversation.filter(
-      { participant_emails: currentUser.email },
-      '-last_message_time',
-      50
-    );
+    const convs = await fetchUserConversations(currentUser.email);
     setConversations(convs);
   };
 
@@ -115,11 +108,7 @@ export default function ChatApp() {
   const handleSetupComplete = async () => {
     const user = await base44.auth.me();
     setCurrentUser(user);
-    const convs = await base44.entities.Conversation.filter(
-      { participant_emails: user.email },
-      '-last_message_time',
-      50
-    );
+    const convs = await fetchUserConversations(user.email);
     setConversations(convs);
     setAuthState('ready');
   };
@@ -142,7 +131,7 @@ export default function ChatApp() {
   if (authState === 'verify') {
     return (
       <VerifyPassword
-        userName={currentUser?.display_name || currentUser?.full_name || currentUser?.email}
+        userName={getUserDisplayName(currentUser)}
         correctPassword={currentUser?.app_password}
         onVerified={handleSetupComplete}
       />

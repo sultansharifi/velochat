@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { Mic, Square, Send, Trash2, Loader2 } from 'lucide-react';
+import { Square, Send, Trash2, Loader2 } from 'lucide-react';
+import { formatDuration } from '@/lib/format';
 
 export default function VoiceRecorder({ onSend, onCancel }) {
   const [recording, setRecording] = useState(false);
@@ -54,19 +55,13 @@ export default function VoiceRecorder({ onSend, onCancel }) {
     setSending(false);
   };
 
-  const formatDuration = (s) => {
-    const m = Math.floor(s / 60).toString().padStart(2, '0');
-    const sec = (s % 60).toString().padStart(2, '0');
-    return `${m}:${sec}`;
-  };
-
   return (
     <div className="flex items-center gap-3 px-4 py-2.5 bg-primary/10 rounded-2xl border border-primary/20">
       {recording ? (
         <>
           <div className="flex items-center gap-2 flex-1">
             <div className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-            <span className="text-sm font-medium text-foreground">{formatDuration(duration)}</span>
+            <span className="text-sm font-medium text-foreground">{formatDuration(duration, { padMinutes: true })}</span>
             <div className="flex-1 flex items-center gap-0.5 h-5">
               {Array.from({ length: 20 }).map((_, i) => (
                 <div
@@ -90,7 +85,7 @@ export default function VoiceRecorder({ onSend, onCancel }) {
       ) : audioUrl ? (
         <>
           <audio src={audioUrl} controls className="flex-1 h-8" style={{ maxWidth: '200px' }} />
-          <span className="text-xs text-muted-foreground">{formatDuration(duration)}</span>
+          <span className="text-xs text-muted-foreground">{formatDuration(duration, { padMinutes: true })}</span>
           <button onClick={onCancel} className="p-1.5 rounded-full hover:bg-secondary text-muted-foreground">
             <Trash2 className="w-4 h-4" />
           </button>

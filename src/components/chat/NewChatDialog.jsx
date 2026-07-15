@@ -3,7 +3,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { base44 } from '@/api/base44Client';
-import { UserPlus, Loader2, CheckCircle } from 'lucide-react';
+import { getUserDisplayName } from '@/lib/chat';
+import { UserPlus, Loader2 } from 'lucide-react';
 
 export default function NewChatDialog({ open, onClose, currentUser, onCreated }) {
   const [email, setEmail] = useState('');
@@ -48,7 +49,7 @@ export default function NewChatDialog({ open, onClose, currentUser, onCreated })
 
     const conv = await base44.entities.Conversation.create({
       participant_emails: [currentUser.email, targetEmail],
-      participant_names: [currentUser.display_name || currentUser.full_name || currentUser.email, targetName],
+      participant_names: [getUserDisplayName(currentUser), targetName],
       last_message: '',
       last_message_time: new Date().toISOString(),
       unread_count: 0,

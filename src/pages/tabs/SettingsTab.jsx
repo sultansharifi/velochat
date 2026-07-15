@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
+import { uploadFile } from '@/lib/chat';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel,
   AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -8,7 +9,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import {
   Bookmark, Phone, Monitor, FolderOpen, Bell, Shield,
-  Database, Palette, Zap, Globe, ChevronRight, LogOut, User, Camera, Loader2
+  Database, Palette, Zap, Globe, ChevronRight, LogOut, Camera, Loader2
 } from 'lucide-react';
 
 export default function SettingsTab({ currentUser, onTabChange }) {
@@ -38,7 +39,7 @@ export default function SettingsTab({ currentUser, onTabChange }) {
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoLoading(true);
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const file_url = await uploadFile(file);
     await base44.auth.updateMe({ profile_photo: file_url });
     setPhotoLoading(false);
   };

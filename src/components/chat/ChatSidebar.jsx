@@ -4,6 +4,7 @@ import { motion, useMotionValue, animate } from 'framer-motion';
 import ContactItem from './ContactItem';
 import NewChatDialog from './NewChatDialog';
 import NewGroupDialog from './NewGroupDialog';
+import { getConversationName } from '@/lib/chat';
 
 export default function ChatSidebar({ conversations, activeId, onSelect, currentUser, onRefresh }) {
   const [search, setSearch] = useState('');
@@ -22,12 +23,9 @@ export default function ChatSidebar({ conversations, activeId, onSelect, current
   const dms = conversations.filter(c => !c.is_group);
   const groups = conversations.filter(c => c.is_group);
 
-  const filterConvs = (list) => list.filter(c => {
-    const name = c.is_group
-      ? c.group_name
-      : c.participant_names?.find((_, i) => c.participant_emails?.[i] !== currentUser?.email) || c.participant_names?.[0] || '';
-    return name.toLowerCase().includes(search.toLowerCase());
-  });
+  const filterConvs = (list) => list.filter(c =>
+    getConversationName(c, currentUser?.email).toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
     <div className="h-full flex flex-col bg-card border-r border-border relative">

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { X, Users, Camera, Loader2, Plus, Trash2 } from 'lucide-react';
+import { X, Camera, Loader2, Plus, Trash2 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
+import { uploadFile } from '@/lib/chat';
 
 export default function NewGroupDialog({ open, onClose, currentUser, onCreated }) {
   const [groupName, setGroupName] = useState('');
@@ -16,7 +17,7 @@ export default function NewGroupDialog({ open, onClose, currentUser, onCreated }
     const file = e.target.files?.[0];
     if (!file) return;
     setPhotoLoading(true);
-    const { file_url } = await base44.integrations.Core.UploadFile({ file });
+    const file_url = await uploadFile(file);
     setGroupPhoto(file_url);
     setPhotoLoading(false);
   };
