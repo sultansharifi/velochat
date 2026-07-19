@@ -44,7 +44,7 @@ function App() {
   return (
     <AuthProvider>
       <QueryClientProvider client={queryClientInstance}>
-        <Router>
+       <Router basename="/velochat">
           <AuthenticatedApp />
         </Router>
         <Toaster />
