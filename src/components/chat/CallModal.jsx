@@ -3,7 +3,31 @@ import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
 import { PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 
-const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: 'stun:stun.relay.metered.ca:80' },
+    {
+      urls: 'turn:global.relay.metered.ca:80',
+      username: 'ad3c35d33b3cae6592421bf3',
+      credential: 'fTQtcOjJmLDT20H2',
+    },
+    {
+      urls: 'turn:global.relay.metered.ca:80?transport=tcp',
+      username: 'ad3c35d33b3cae6592421bf3',
+      credential: 'fTQtcOjJmLDT20H2',
+    },
+    {
+      urls: 'turn:global.relay.metered.ca:443',
+      username: 'ad3c35d33b3cae6592421bf3',
+      credential: 'fTQtcOjJmLDT20H2',
+    },
+    {
+      urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+      username: 'ad3c35d33b3cae6592421bf3',
+      credential: 'fTQtcOjJmLDT20H2',
+    },
+  ],
+};
 
 const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
 function getColor(name) {
