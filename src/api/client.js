@@ -35,6 +35,67 @@ function unwrap({ data, error }) {
   return data;
 }
 
+// ---------------------------------------------------------------------------
+// Single shared realtime channel.
+// The app previously opened a separate channel per table (messages,
+// conversations, call_signals, ...). Multiple simultaneous postgres_changes
+// channels made the realtime connection fail (CHANNEL_ERROR). Supabase works
+// reliably with ONE channel that has several postgres_changes bindings, so we
+// register every table on a single channel and fan events out to listeners.
+// ---------------------------------------------------------------------------
+const REALTIME_TABLES = ['messages', 'conversations', 'call_signals', 'calls'];
+const realtimeListeners = {};
+REALTIME_TABLES.forEach((t) => { realtimeListeners[t] = new Set(); });
+
+let sharedChannel = null;
+
+function dispatchRealtime(table, payload) {
+  const listeners = realtimeListeners[table];
+  if (!listeners || listeners.size === 0) return;
+  let event;
+  if (payload.eventType === 'INSERT') {
+    event = { type: 'create', id: payload.new.id, data: payload.new };
+  } else if (payload.eventType === 'UPDATE') {
+    event = { type: 'update', id: payload.new.id, data: payload.new };
+  } else if (payload.eventType === 'DELETE') {
+    event = { type: 'delete', id: payload.old.id, data: payload.old };
+  } else {
+    return;
+  }
+  listeners.forEach((cb) => {
+    try { cb(event); } catch { /* ignore listener errors */ }
+  });
+}
+
+function ensureSharedChannel() {
+  if (sharedChannel) return;
+  let channel = supabase.channel('app-realtime');
+  REALTIME_TABLES.forEach((table) => {
+    channel = channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table },
+      (payload) => dispatchRealtime(table, payload)
+    );
+  });
+  channel.subscribe((status, err) => {
+    // eslint-disable-next-line no-console
+    console.log('[realtime]', status, err ?? '');
+  });
+  sharedChannel = channel;
+}
+
+function subscribeTable(table, callback) {
+  if (!realtimeListeners[table]) {
+    // Table not part of the shared channel; nothing to listen to.
+    return () => {};
+  }
+  ensureSharedChannel();
+  realtimeListeners[table].add(callback);
+  return () => {
+    realtimeListeners[table].delete(callback);
+  };
+}
+
 function createEntity(table) {
   return {
     async filter(filters = {}, sort, limit) {
@@ -71,25 +132,7 @@ function createEntity(table) {
     },
 
     subscribe(callback) {
-      const channel = supabase
-        .channel(`realtime:${table}:${Math.random().toString(36).slice(2)}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
-          if (payload.eventType === 'INSERT') {
-            callback({ type: 'create', id: payload.new.id, data: payload.new });
-          } else if (payload.eventType === 'UPDATE') {
-            callback({ type: 'update', id: payload.new.id, data: payload.new });
-          } else if (payload.eventType === 'DELETE') {
-            callback({ type: 'delete', id: payload.old.id, data: payload.old });
-          }
-        })
-        .subscribe((status, err) => {
-          // eslint-disable-next-line no-console
-          console.log(`[realtime:${table}]`, status, err ?? '');
-        });
-
-      return () => {
-        supabase.removeChannel(channel);
-      };
+      return subscribeTable(table, callback);
     },
   };
 }
