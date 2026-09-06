@@ -9,6 +9,21 @@ import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
 
+// Merge freshly fetched messages (server truth) with the current state,
+// keeping any optimistic "temp-" messages that the server hasn't returned yet.
+// Used by the polling / focus fallback so messages show up even when the
+// realtime WebSocket is unavailable.
+function mergeMessages(prev, fetched) {
+  const pendingTemps = prev.filter(m =>
+    typeof m.id === 'string' &&
+    m.id.startsWith('temp-') &&
+    !fetched.some(f =>
+      f.sender_email === m.sender_email && f.content === m.content
+    )
+  );
+  return [...fetched, ...pendingTemps];
+}
+
 export default function ChatWindow({ conversationId, conversation, currentUser, onBack }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -61,6 +76,36 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  // Fallback so messages arrive without a manual refresh even when the
+  // realtime WebSocket can't connect: poll every few seconds and also
+  // refresh instantly whenever the tab regains focus.
+  useEffect(() => {
+    if (!conversationId) return;
+
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      client.entities.Message
+        .filter({ conversation_id: conversationId }, 'created_date', 100)
+        .then((fetched) => {
+          setMessages((prev) => mergeMessages(prev, fetched));
+        })
+        .catch(() => {});
+    };
+
+    const intervalId = setInterval(refresh, 3000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', refresh);
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [conversationId]);
 
   const loadMessages = () => {
     if (!conversationId) return;
