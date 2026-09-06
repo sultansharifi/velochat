@@ -20,3 +20,19 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     params: { eventsPerSecond: 10 },
   },
 });
+
+// Keep the Realtime WebSocket authenticated with the user's JWT.
+// Without this the socket connects as `anon`, and because the RLS
+// policies are `to authenticated`, Realtime silently drops every
+// postgres_changes event (messages only appear after a manual refresh,
+// which reloads them over REST). Setting the token on load and on every
+// auth change fixes real-time delivery.
+supabase.auth.getSession().then(({ data }) => {
+  if (data.session?.access_token) {
+    supabase.realtime.setAuth(data.session.access_token);
+  }
+});
+
+supabase.auth.onAuthStateChange((_event, session) => {
+  supabase.realtime.setAuth(session?.access_token ?? null);
+});
