@@ -82,7 +82,10 @@ function createEntity(table) {
             callback({ type: 'delete', id: payload.old.id, data: payload.old });
           }
         })
-        .subscribe();
+        .subscribe((status, err) => {
+          // eslint-disable-next-line no-console
+          console.log(`[realtime:${table}]`, status, err ?? '');
+        });
 
       return () => {
         supabase.removeChannel(channel);
