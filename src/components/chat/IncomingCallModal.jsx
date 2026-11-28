@@ -29,6 +29,7 @@ export default function IncomingCallModal({ signal, onClose }) {
   const localStreamRef = useRef(null);
   const appliedRef = useRef(new Set());
   const unsubRef = useRef(null);
+  const pollRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const localVideoRef = useRef(null);
   const remoteStreamRef = useRef(null);
@@ -42,6 +43,14 @@ export default function IncomingCallModal({ signal, onClose }) {
       }
     });
     unsubRef.current = unsub;
+    // Do not depend on Realtime alone: also poll the call row.
+    pollRef.current = setInterval(async () => {
+      let d;
+      try { d = await client.entities.CallSignal.get(signal.id); } catch { return; }
+      if (!d) return;
+      if (d.status === 'ended' || d.status === 'rejected') { doCleanup(); onClose(); return; }
+      if (pcRef.current) await applyCallerIce(pcRef.current, d.caller_ice);
+    }, 1500);
     return () => doCleanup();
   }, []);
 
@@ -58,6 +67,7 @@ export default function IncomingCallModal({ signal, onClose }) {
   });
 
   const doCleanup = () => {
+    clearInterval(pollRef.current);
     unsubRef.current?.();
     localStreamRef.current?.getTracks().forEach(t => t.stop());
     pcRef.current?.close();
