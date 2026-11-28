@@ -15,14 +15,18 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use axum::Router;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use ed25519_dalek::{Signer, SigningKey};
 use http_body_util::BodyExt;
+use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
 use tower::ServiceExt;
 use uuid::Uuid;
 use velochat_server::app::{router, AppState};
 use velochat_server::config::Config;
 use velochat_server::sessions::{RefreshOutcome, SessionStore, StoreError};
-use velochat_server::tokens;
+use velochat_server::{pop, tokens};
 
 struct TestDb {
     admin_url: String,
@@ -76,12 +80,13 @@ impl TestDb {
             .await
             .unwrap();
         sqlx::query(
-            "insert into devices.devices (id, account_id, identity_key, registration_id) \
-             values ($1, $2, $3, 1)",
+            "insert into devices.devices (id, account_id, identity_key, registration_id, auth_key) \
+             values ($1, $2, $3, 1, $4)",
         )
         .bind(dev)
         .bind(acct)
         .bind(vec![7u8; 33])
+        .bind(device_key(dev).verifying_key().as_bytes().to_vec())
         .execute(&mut c)
         .await
         .unwrap();
@@ -102,6 +107,31 @@ impl TestDb {
         .await
         .unwrap();
     }
+}
+
+/// Deterministic per-device Ed25519 key for tests (real devices keep theirs
+/// in the platform keystore).
+fn device_key(dev: Uuid) -> SigningKey {
+    let seed: [u8; 32] = Sha256::digest(dev.as_bytes()).into();
+    SigningKey::from_bytes(&seed)
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// Refresh request body signed by `signer` at time `ts`.
+fn signed(refresh: &str, signer: &SigningKey, ts: u64) -> serde_json::Value {
+    let hash = tokens::hash_presented(refresh).unwrap();
+    let sig = signer.sign(&pop::refresh_message(&hash, ts));
+    serde_json::json!({
+        "refresh_token": refresh,
+        "timestamp": ts,
+        "signature": URL_SAFE_NO_PAD.encode(sig.to_bytes()),
+    })
 }
 
 fn app(store: SessionStore) -> Router {
@@ -163,7 +193,7 @@ async fn full_session_lifecycle_over_http() {
             "POST",
             "/v1/session/refresh",
             None,
-            Some(serde_json::json!({ "refresh_token": first.refresh.value })),
+            Some(signed(&first.refresh.value, &device_key(dev), now())),
         ))
         .await
         .unwrap();
@@ -196,7 +226,7 @@ async fn full_session_lifecycle_over_http() {
             "POST",
             "/v1/session/refresh",
             None,
-            Some(serde_json::json!({ "refresh_token": first.refresh.value })),
+            Some(signed(&first.refresh.value, &device_key(dev), now())),
         ))
         .await
         .unwrap();
@@ -218,7 +248,7 @@ async fn full_session_lifecycle_over_http() {
             "POST",
             "/v1/session/refresh",
             None,
-            Some(serde_json::json!({ "refresh_token": refresh2 })),
+            Some(signed(&refresh2, &device_key(dev), now())),
         ))
         .await
         .unwrap();
@@ -365,5 +395,89 @@ async fn concurrent_refresh_with_same_token_never_yields_two_sessions() {
         got.sort_by_key(|o| format!("{o:?}"));
         assert_eq!(got, [RefreshOutcome::Reused, RefreshOutcome::Rotated]);
     }
+    db.drop_db().await;
+}
+
+#[tokio::test]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn refresh_requires_the_device_key() {
+    let db = TestDb::new().await;
+    let (acct, dev) = db.account_with_device().await;
+    let store = db.store();
+    let pair = store.start(acct, dev).await.unwrap();
+    let app = app(store);
+    let refresh = |body: serde_json::Value| {
+        let app = app.clone();
+        async move {
+            app.oneshot(req("POST", "/v1/session/refresh", None, Some(body)))
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+
+    // Stolen token, attacker's own key: refused.
+    let attacker = SigningKey::from_bytes(&[42; 32]);
+    assert_eq!(
+        refresh(signed(&pair.refresh.value, &attacker, now())).await,
+        StatusCode::UNAUTHORIZED
+    );
+    // Right key, stale or future timestamp: refused.
+    let k = device_key(dev);
+    assert_eq!(
+        refresh(signed(&pair.refresh.value, &k, now() - 600)).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        refresh(signed(&pair.refresh.value, &k, now() + 600)).await,
+        StatusCode::UNAUTHORIZED
+    );
+    // No signature at all: malformed request.
+    assert_eq!(
+        refresh(serde_json::json!({ "refresh_token": pair.refresh.value })).await,
+        StatusCode::BAD_REQUEST
+    );
+    // Failed attempts did not burn the token: the real device still refreshes.
+    assert_eq!(
+        refresh(signed(&pair.refresh.value, &k, now())).await,
+        StatusCode::OK
+    );
+
+    let mut c = db.admin().await;
+    let n: i64 = sqlx::query_scalar(
+        "select count(*) from audit.events where event_type = 'session.refresh_bad_proof'",
+    )
+    .fetch_one(&mut c)
+    .await
+    .unwrap();
+    assert_eq!(n, 1, "bad signature is audited");
+    drop(c);
+    db.drop_db().await;
+}
+
+#[tokio::test]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn device_without_auth_key_cannot_refresh() {
+    let db = TestDb::new().await;
+    let (acct, dev) = db.account_with_device().await;
+    let mut c = db.admin().await;
+    sqlx::query("update devices.devices set auth_key = null where id = $1")
+        .bind(dev)
+        .execute(&mut c)
+        .await
+        .unwrap();
+    drop(c);
+    let store = db.store();
+    let pair = store.start(acct, dev).await.unwrap();
+    let res = app(store)
+        .oneshot(req(
+            "POST",
+            "/v1/session/refresh",
+            None,
+            Some(signed(&pair.refresh.value, &device_key(dev), now())),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "fails closed");
     db.drop_db().await;
 }

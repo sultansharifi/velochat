@@ -10,6 +10,7 @@ pub mod app;
 pub mod client_ip;
 pub mod config;
 pub mod error;
+pub mod pop;
 pub mod rate_limit;
 pub mod session_api;
 pub mod sessions;

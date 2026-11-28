@@ -15,6 +15,7 @@ Licence: **AGPL-3.0-only** ([LICENSE](LICENSE), ADR-003).
 | `db/migrations/0001_foundation.sql` | Trust-zoned PostgreSQL schemas (`identity`, `devices`, `keys`, `delivery`, `media`, `audit`), one least-privilege role per module, opaque envelopes with no sender/preview column and a 30-day TTL cap, once-only one-time-prekey claiming, append-only hash-chained audit log. |
 | `db/migrations/0002_sessions.sql` | Session tokens (SR-A03): 15-minute opaque access tokens, single-use rotating refresh tokens, a replayed refresh token revokes the whole device session, only SHA-256 hashes stored, log out / log out all devices. |
 | `crates/server/src/session_api.rs` | `POST /v1/session/refresh`, `GET /v1/session`, `POST /v1/session/logout`, `POST /v1/session/logout-all`. Every token failure is the same `401 invalid_token`. No endpoint issues a first session yet (passkey login is next). |
+| `db/migrations/0003_device_auth_key.sql` + `src/pop.rs` | Device-bound refresh: each device registers an Ed25519 auth key; `POST /v1/session/refresh` needs `{refresh_token, timestamp, signature}` where the signature covers `"velochat-refresh-v1\0" ‖ SHA-256(token) ‖ timestamp`. A stolen refresh token alone cannot be used. |
 | `db/tests/` | SQL tests for every privilege boundary and constraint above. |
 | `deny.toml` | cargo-deny policy: RustSec advisories, licence allow-list, banned crates, crates.io only. |
 
@@ -49,5 +50,5 @@ Invalid values stop the server at start-up (exit code 2) rather than falling bac
 
 ## Not done yet (Phase 1 backlog)
 
-Passkey authentication and device linking, device-key proof-of-possession on refresh, TLS/edge config, IaC and host hardening, SOPS secrets, SAST, gitleaks,
+Passkey authentication and device registration/linking (which will set the device auth key), TLS/edge config, IaC and host hardening, SOPS secrets, SAST, gitleaks,
 SBOM and signed builds in CI, and the libsignal/OpenMLS spike.
