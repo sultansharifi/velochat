@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { client } from '@/api/client';
 import { Eye, EyeOff, Lock, User, MessageCircle, Loader2, Camera } from 'lucide-react';
+import { MediaImg } from '@/lib/media';
 
 export default function SetupProfile({ onComplete }) {
   const [displayName, setDisplayName] = useState('');
@@ -17,7 +18,7 @@ export default function SetupProfile({ onComplete }) {
     setError('');
 
     if (!displayName.trim()) return setError('Please enter a display name.');
-    if (password.length < 4) return setError('Password must be at least 4 characters.');
+    if (password.length < 6) return setError('Password must be at least 6 characters.');
     if (password !== confirmPassword) return setError('Passwords do not match.');
 
     setLoading(true);
@@ -57,7 +58,7 @@ export default function SetupProfile({ onComplete }) {
                   {photoLoading ? (
                     <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
                   ) : profilePhoto ? (
-                    <img src={profilePhoto} alt="Profile" className="w-full h-full object-cover" />
+                    <MediaImg value={profilePhoto} alt="Profile" className="w-full h-full object-cover" />
                   ) : (
                     <Camera className="w-7 h-7 text-muted-foreground" />
                   )}
@@ -97,7 +98,7 @@ export default function SetupProfile({ onComplete }) {
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  placeholder="Min. 4 characters"
+                  placeholder="Min. 6 characters"
                   className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
                 />
                 <button

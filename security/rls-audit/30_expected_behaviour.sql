@@ -1,0 +1,98 @@
+-- Legitimate actions the app performs must still work after hardening.
+\set QUIET on
+\set ON_ERROR_STOP off
+\pset tuples_only on
+\pset format unaligned
+
+\echo '--- P01 member sends a text message'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+insert into public.messages (conversation_id, sender_email, sender_name, content, read_by)
+  values ('11111111-1111-1111-1111-111111111111', 'bob@example.test', 'Bob', 'hi', array['bob@example.test']);
+select 'OK P01 inserted=' || count(*) from public.messages where content = 'hi';
+rollback;
+
+\echo '--- P02 member sends media stored in their own folder'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+insert into public.messages (conversation_id, sender_email, content, message_type, file_url)
+  values ('11111111-1111-1111-1111-111111111111', 'bob@example.test', '', 'image',
+          '00000000-0000-0000-0000-00000000000b/7b0d6c2e-1d1a-4a39-9d8c-1b0c4f1f9a01.jpg');
+select 'OK P02 inserted=' || count(*) from public.messages where message_type = 'image';
+rollback;
+
+\echo '--- P03 member updates last message preview as themselves'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+update public.conversations set last_message = 'hi', last_message_time = now(), last_sender_email = 'bob@example.test'
+  where id = '11111111-1111-1111-1111-111111111111';
+reset role;
+select 'OK P03 last_sender=' || last_sender_email from public.conversations where id = '11111111-1111-1111-1111-111111111111';
+rollback;
+
+\echo '--- P04 start a 1:1 chat and a group as admin'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","email":"carol@example.test"}';
+insert into public.conversations (participant_emails, participant_names)
+  values (array['carol@example.test','alice@example.test'], array['Carol','Alice']);
+insert into public.conversations (participant_emails, participant_names, is_group, group_name, group_admin_email)
+  values (array['carol@example.test','alice@example.test','bob@example.test'], array['C','A','B'], true, 'Book club', 'carol@example.test');
+reset role;
+select 'OK P04 created=' || count(*) from public.conversations where 'carol@example.test' = any(participant_emails);
+rollback;
+
+\echo '--- P05 see own and contacts'' profiles; exact-email lookup works'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+select 'OK P05 visible_profiles=' || string_agg(email, ',' order by email) from public.profiles;
+select 'OK P05 lookup=' || coalesce(full_name, '?') from public.find_profile_by_email('Carol@example.test ');
+rollback;
+
+\echo '--- P06 contact reads and marks a story viewed'
+begin;
+reset role;
+insert into public.stories (user_email, file_url, media_type, created_by)
+  values ('alice@example.test', '00000000-0000-0000-0000-00000000000a/s.jpg', 'image', '00000000-0000-0000-0000-00000000000a');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+select public.mark_story_viewed(id) from public.stories;
+select 'OK P06 viewed_by=' || array_to_string(viewed_by, ',') from public.stories;
+rollback;
+
+\echo '--- P07 call: caller rings, callee answers, caller hangs up, history written'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+insert into public.call_signals (id, caller_email, callee_email, call_type, offer_sdp)
+  values ('55555555-5555-5555-5555-555555555555', 'alice@example.test', 'bob@example.test', 'voice', '{}');
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+update public.call_signals set answer_sdp = '{}', status = 'active' where id = '55555555-5555-5555-5555-555555555555';
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+update public.call_signals set status = 'ended' where id = '55555555-5555-5555-5555-555555555555';
+select 'OK P07 call_history=' || status from public.calls where signal_id = '55555555-5555-5555-5555-555555555555';
+rollback;
+
+\echo '--- P08 contact can read a chat partner''s upload; owner reads own'
+begin;
+reset role;
+insert into storage.objects (bucket_id, name, owner_id) values
+  ('uploads', '00000000-0000-0000-0000-00000000000a/x.jpg', '00000000-0000-0000-0000-00000000000a');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+select 'OK P08 bob_sees=' || count(*) from storage.objects;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+select 'OK P08 alice_sees=' || count(*) from storage.objects;
+rollback;
+
+\echo '--- P09 correct app password accepted, wrong rejected'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+select public.set_app_password('correct-horse');
+select 'OK P09 correct=' || public.verify_app_password('correct-horse') || ' wrong=' || public.verify_app_password('nope');
+rollback;

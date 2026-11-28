@@ -72,7 +72,7 @@ If the current app is used by real people:
 5. `npm audit fix` for non-breaking advisories; remove unused dependencies (F-14/F-15).
 6. Tell users plainly that messages are **not** end-to-end encrypted.
 
-These are proposed, not applied, in this PR.
+Implemented in [PHASE_0_5_HOTFIXES.md](PHASE_0_5_HOTFIXES.md). Items 1 and 6 need the owner's action.
 
 ## 4. What can be reused in the rebuild
 

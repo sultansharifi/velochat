@@ -1,4 +1,5 @@
 import { ArrowLeft, Phone, MoreVertical, Search, Video } from 'lucide-react';
+import { MediaImg } from '@/lib/media';
 
 const avatarColors = [
   'bg-red-400', 'bg-blue-400', 'bg-green-400', 'bg-purple-400',
@@ -38,7 +39,7 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
 
       <div className="relative flex-shrink-0">
         {isGroup && conversation?.group_photo ? (
-          <img src={conversation.group_photo} alt={otherName} className="w-10 h-10 rounded-full object-cover" />
+          <MediaImg value={conversation.group_photo} alt={otherName} className="w-10 h-10 rounded-full object-cover" />
         ) : (
           <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
             {getInitials(otherName)}

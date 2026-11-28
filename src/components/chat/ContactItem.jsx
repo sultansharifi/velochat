@@ -1,4 +1,5 @@
 import { format, isToday, isYesterday } from 'date-fns';
+import { MediaImg } from '@/lib/media';
 
 function formatTime(dateStr) {
   if (!dateStr) return '';
@@ -45,7 +46,7 @@ export default function ContactItem({ conversation, isActive, onClick, currentUs
     >
       <div className="relative flex-shrink-0">
         {isGroup && conversation.group_photo ? (
-          <img src={conversation.group_photo} alt={otherName} className="w-12 h-12 rounded-full object-cover" />
+          <MediaImg value={conversation.group_photo} alt={otherName} className="w-12 h-12 rounded-full object-cover" />
         ) : (
           <div className={`w-12 h-12 rounded-full flex items-center justify-center text-white font-semibold text-sm ${getAvatarColor(otherName)}`}>
             {getInitials(otherName)}

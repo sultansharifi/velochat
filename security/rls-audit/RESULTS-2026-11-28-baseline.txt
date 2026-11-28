@@ -1,3 +1,4 @@
+applied 20260715220000_initial_schema.sql
 --- C01 group member rewrites another member's message text and sender
 RESULT C01 rows_now=Meeting cancelled / sender=alice@example.test
 --- C02 group member removes the admin and makes self admin
@@ -17,12 +18,24 @@ RESULT C07 spam_groups=1
 RESULT C08 forged_calls=1
 --- C09 anonymous (not signed in) caller lists every uploaded object
 RESULT C09 anon_sees=00000000-0000-0000-0000-00000000000a/1700000000-passport_scan.jpg
+--- C10 signed-in stranger (no shared chat) lists another user's uploads
+RESULT C10 stranger_sees=1
+--- C11 message pointing at an external tracking URL
+RESULT C11 tracking_msgs=1
+--- C12 brute-force the app password (5 wrong guesses, then the right one)
+
+f
+f
+f
+f
+f
+RESULT C12 sixth_try_with_correct_pw=true
 --- N01 (control) non-member reads a 1:1 conversation message
 RESULT N01 leaked_rows=0
 --- N02 (control) insert a message with someone else as sender
-psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:106: ERROR:  new row violates row-level security policy for table "messages"
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:136: ERROR:  new row violates row-level security policy for table "messages"
 --- N03 (control) read password hashes
-psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:113: ERROR:  permission denied for table profile_secrets
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:143: ERROR:  permission denied for table profile_secrets
 --- N04 (control) anonymous reads profiles
 RESULT N04 anon_profiles=0
 --- I01 server operator (DB dump) reads message plaintext

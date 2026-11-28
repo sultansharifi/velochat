@@ -2,9 +2,13 @@
 -- can be applied to a plain PostgreSQL 15/16 server for an offline RLS audit.
 -- auth.uid()/auth.jwt() read `request.jwt.claims` exactly as Supabase does.
 -- This is an approximation of Supabase, not Supabase itself.
-create role anon nologin;
-create role authenticated nologin;
-create role service_role nologin bypassrls;
+-- Roles are cluster-wide, so create them only once per server.
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
+end $$;
 create schema auth;
 create schema extensions;
 create schema storage;

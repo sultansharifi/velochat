@@ -19,6 +19,7 @@ Phase 0 of rebuilding Velochat as a privacy-first, end-to-end-encrypted messenge
 | 11 | Development roadmap | [ROADMAP.md](ROADMAP.md) |
 | 12 | Security release gates | [SECURITY_RELEASE_CHECKLIST.md](SECURITY_RELEASE_CHECKLIST.md) |
 | — | Architecture decision records | [adr/](adr/) |
+| — | Phase 0.5 hotfixes for the current app | [PHASE_0_5_HOTFIXES.md](PHASE_0_5_HOTFIXES.md) |
 | — | Tests actually run | [SECURITY_TEST_RESULTS.md](SECURITY_TEST_RESULTS.md) |
 | — | Risk register | [RISK_REGISTER.md](RISK_REGISTER.md) |
 

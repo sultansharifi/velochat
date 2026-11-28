@@ -20,8 +20,12 @@ export default function VerifyPassword({ userName, onVerified }) {
       }
       setError('Incorrect password. Please try again.');
       setInput('');
-    } catch {
-      setError('Unable to verify your password. Please try again.');
+    } catch (err) {
+      setError(
+        err?.message?.includes('Too many attempts')
+          ? 'Too many incorrect attempts. Please wait and try again later.'
+          : 'Unable to verify your password. Please try again.'
+      );
     } finally {
       setLoading(false);
     }

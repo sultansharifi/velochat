@@ -1,0 +1,76 @@
+applied 20260715220000_initial_schema.sql
+applied 20261128200000_phase05_security_hardening.sql
+--- C01 group member rewrites another member's message text and sender
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:14: ERROR:  permission denied for table messages
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:15: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C02 group member removes the admin and makes self admin
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:23: ERROR:  permission denied for table conversations
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:24: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:26: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C03 group member adds an outsider without admin approval
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:34: ERROR:  permission denied for table conversations
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:35: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:36: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C04 group member deletes the whole group (cascades every message)
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:43: ERROR:  permission denied for table conversations
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:44: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:45: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:46: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C05 any signed-in user enumerates every account email
+RESULT C05 visible_emails=alice@example.test,bob@example.test,mallory@example.test
+--- C06 any signed-in user reads stories of strangers plus who viewed them
+--- C07 user drags strangers into a new group without consent
+RESULT C07 spam_groups=1
+--- C08 user forges call-history rows involving other people
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:81: ERROR:  permission denied for table calls
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:82: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:83: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C09 anonymous (not signed in) caller lists every uploaded object
+--- C10 signed-in stranger (no shared chat) lists another user's uploads
+RESULT C10 stranger_sees=0
+--- C11 message pointing at an external tracking URL
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:110: ERROR:  new row violates row-level security policy for table "messages"
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:111: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:112: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C12 brute-force the app password (5 wrong guesses, then the right one)
+
+f
+f
+f
+f
+f
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:121: ERROR:  Too many attempts. Try again later.
+CONTEXT:  PL/pgSQL function public.verify_app_password(text) line 10 at RAISE
+--- N01 (control) non-member reads a 1:1 conversation message
+RESULT N01 leaked_rows=0
+--- N02 (control) insert a message with someone else as sender
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:136: ERROR:  new row violates row-level security policy for table "messages"
+--- N03 (control) read password hashes
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:143: ERROR:  permission denied for table profile_secrets
+--- N04 (control) anonymous reads profiles
+RESULT N04 anon_profiles=0
+--- I01 server operator (DB dump) reads message plaintext
+RESULT I01 plaintext_in_db=Meet at 10
+RESULT I01 plaintext_in_db=private A->B
+--- P01 member sends a text message
+OK P01 inserted=1
+--- P02 member sends media stored in their own folder
+OK P02 inserted=1
+--- P03 member updates last message preview as themselves
+OK P03 last_sender=bob@example.test
+--- P04 start a 1:1 chat and a group as admin
+OK P04 created=2
+--- P05 see own and contacts' profiles; exact-email lookup works
+OK P05 visible_profiles=alice@example.test,bob@example.test,mallory@example.test
+OK P05 lookup=Carol
+--- P06 contact reads and marks a story viewed
+
+OK P06 viewed_by=bob@example.test
+--- P07 call: caller rings, callee answers, caller hangs up, history written
+OK P07 call_history=completed
+--- P08 contact can read a chat partner's upload; owner reads own
+OK P08 bob_sees=1
+OK P08 alice_sees=1
+--- P09 correct app password accepted, wrong rejected
+
+OK P09 correct=true wrong=false

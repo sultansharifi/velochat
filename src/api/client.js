@@ -1,6 +1,17 @@
 import { supabase } from '@/lib/supabase';
 
-const STORAGE_BUCKET = 'uploads';
+import { STORAGE_BUCKET } from '@/lib/media';
+
+const MIME_EXTENSIONS = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'audio/webm': 'webm',
+};
 
 const ARRAY_COLUMNS = {
   conversations: ['participant_emails', 'participant_names'],
@@ -239,10 +250,11 @@ const auth = {
 const integrations = {
   Core: {
     async UploadFile({ file }) {
-      const { data: userData } = await supabase.auth.getUser();
-      const userId = userData?.user?.id || 'anonymous';
-      const safeName = file.name ? file.name.replace(/[^\w.\-]/g, '_') : 'file';
-      const path = `${userId}/${Date.now()}-${safeName}`;
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData?.user) throw new Error('Not authenticated');
+      // Random object name: no original filename (privacy) and no guessable path.
+      const ext = (MIME_EXTENSIONS[file.type] || 'bin');
+      const path = `${userData.user.id}/${crypto.randomUUID()}.${ext}`;
 
       unwrap(
         await supabase.storage.from(STORAGE_BUCKET).upload(path, file, {
@@ -252,14 +264,25 @@ const integrations = {
         })
       );
 
-      const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(path);
-      return { file_url: data.publicUrl };
+      // The bucket is private. Store the object path; it is turned into a
+      // short-lived signed URL only when displayed (see src/lib/media.jsx).
+      return { file_url: path };
     },
+  },
+};
+
+const users = {
+  // Exact-match lookup through a rate-limited RPC; the profiles table itself
+  // is only readable for people you already share a conversation with.
+  async findByEmail(email) {
+    const rows = unwrap(await supabase.rpc('find_profile_by_email', { target: email }));
+    return rows?.[0] || null;
   },
 };
 
 export const client = {
   auth,
+  users,
   integrations,
   entities: {
     User: createEntity('profiles'),
