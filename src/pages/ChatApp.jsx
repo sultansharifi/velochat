@@ -78,6 +78,28 @@ export default function ChatApp() {
     return unsub;
   }, [currentUser, incomingCall]);
 
+  // Fallback for incoming calls: Realtime can silently drop (sleeping tab,
+  // flaky mobile network), and then calls to this device would never ring.
+  // Poll for a recent pending call addressed to us.
+  useEffect(() => {
+    if (!currentUser) return;
+    let stopped = false;
+    const poll = async () => {
+      if (stopped || incomingCall) return;
+      try {
+        const rows = await client.entities.CallSignal.filter(
+          { callee_email: currentUser.email, status: 'pending' }, '-created_date', 1);
+        const s = rows?.[0];
+        if (!stopped && s && Date.now() - new Date(s.created_date).getTime() < 45000) {
+          console.info('[calls] incoming call found by polling');
+          setIncomingCall(s);
+        }
+      } catch { /* network hiccup; try again next tick */ }
+    };
+    const t = setInterval(poll, 3000);
+    return () => { stopped = true; clearInterval(t); };
+  }, [currentUser, incomingCall]);
+
   useEffect(() => {
     const unsubscribe = client.entities.Conversation.subscribe((event) => {
       if (event.type === 'create') {

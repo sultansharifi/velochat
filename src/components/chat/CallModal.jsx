@@ -101,7 +101,9 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
     // Wait (bounded) for ICE gathering so most candidates, including TURN
     // relay candidates, travel inside the offer.
     stepRef.current = 'network discovery';
-    await waitForIceGathering(pc, 6000);
+    // Short wait: the call should ring quickly. Candidates found later are
+    // trickled through caller_ice.
+    await waitForIceGathering(pc, 2000);
     console.info('[calls] ICE gathering state before sending offer:', pc.iceGatheringState);
 
     stepRef.current = 'sending call';
