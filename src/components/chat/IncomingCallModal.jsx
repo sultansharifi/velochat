@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 import { ICE_SERVERS } from '@/lib/iceServers';
-import { getCallMedia, attachRemoteStream, CONNECTION_FAILED_MESSAGE } from '@/lib/callMedia';
+import { getCallMedia, addLocalTracks, attachRemoteStream, CONNECTION_FAILED_MESSAGE } from '@/lib/callMedia';
 
 
 function getColor(name) {
@@ -19,6 +19,8 @@ function getInitials(name) {
 export default function IncomingCallModal({ signal, onClose }) {
   const [phase, setPhase] = useState('ringing'); // ringing | connecting | active | failed
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [hasLocalVideo, setHasLocalVideo] = useState(false);
   const [muted, setMuted] = useState(false);
   const [videoOff, setVideoOff] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -75,14 +77,17 @@ export default function IncomingCallModal({ signal, onClose }) {
   const handleAccept = async () => {
     setError('');
     setPhase('connecting');
+    let step = 'camera/microphone';
     try {
-      const stream = await getCallMedia(signal.call_type);
+      const { stream, notice: mediaNotice } = await getCallMedia(signal.call_type);
       localStreamRef.current = stream;
+      setNotice(mediaNotice);
+      setHasLocalVideo(stream.getVideoTracks().length > 0);
       if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
+      step = 'connection setup';
       const pc = new RTCPeerConnection(ICE_SERVERS);
       pcRef.current = pc;
-      stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
       pc.ontrack = (e) => {
         remoteStreamRef.current = e.streams[0];
@@ -111,9 +116,13 @@ export default function IncomingCallModal({ signal, onClose }) {
       const fresh = await client.entities.CallSignal.get(signal.id).catch(() => signal);
       if (fresh.status === 'ended' || fresh.status === 'rejected') { doCleanup(); onClose(); return; }
 
+      step = 'reading call';
       await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(fresh.offer_sdp)));
+      // Attach to the transceivers the offer created; kinds we lack stay receive-only.
+      addLocalTracks(pc, stream, signal.call_type);
       await applyCallerIce(pc, fresh.caller_ice);
 
+      step = 'answering';
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
@@ -132,8 +141,9 @@ export default function IncomingCallModal({ signal, onClose }) {
       });
       unsubRef.current = newUnsub;
     } catch (err) {
+      console.warn('[calls] callee failed at step', step, err?.name, err?.message);
       doCleanup();
-      setError(err?.message || 'The call could not be answered.');
+      setError(`${err?.message || 'The call could not be answered.'} (step: ${step})`);
       setPhase('failed');
     }
   };
@@ -221,10 +231,11 @@ export default function IncomingCallModal({ signal, onClose }) {
           <div className="text-center">
             <h2 className="text-white text-2xl font-semibold">{callerName}</h2>
             <p className="text-white/70 text-sm mt-1">{phase === 'connecting' ? 'Connecting...' : fmt(duration)}</p>
+            {notice && <p className="text-amber-200 text-xs mt-2 max-w-xs mx-auto">{notice}</p>}
           </div>
         </div>
 
-        {signal.call_type === 'video' && (
+        {signal.call_type === 'video' && hasLocalVideo && (
           <video ref={localVideoRef} autoPlay playsInline muted
             className={`absolute top-4 right-4 w-28 h-40 rounded-2xl object-cover border-2 border-white/20 shadow-xl z-20 ${videoOff ? 'hidden' : ''}`} />
         )}
@@ -233,7 +244,7 @@ export default function IncomingCallModal({ signal, onClose }) {
           <button onClick={toggleMute} className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${muted ? 'bg-white text-slate-900' : 'bg-white/20 text-white'}`}>
             {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
           </button>
-          {signal.call_type === 'video' && (
+          {signal.call_type === 'video' && hasLocalVideo && (
             <button onClick={toggleVideo} className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${videoOff ? 'bg-white text-slate-900' : 'bg-white/20 text-white'}`}>
               {videoOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
             </button>

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
 import { ICE_SERVERS } from '@/lib/iceServers';
-import { getCallMedia, waitForIceGathering, attachRemoteStream, CONNECTION_FAILED_MESSAGE } from '@/lib/callMedia';
+import { getCallMedia, addLocalTracks, waitForIceGathering, attachRemoteStream, CONNECTION_FAILED_MESSAGE } from '@/lib/callMedia';
 import { PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 
 
@@ -19,6 +19,8 @@ function getInitials(name) {
 export default function CallModal({ type, contactName, contactEmail, currentUser, onEnd }) {
   const [status, setStatus] = useState('calling'); // calling | active | ended | error
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [hasLocalVideo, setHasLocalVideo] = useState(false);
   const [muted, setMuted] = useState(false);
   const [videoOff, setVideoOff] = useState(false);
   const [signalId, setSignalId] = useState(null);
@@ -33,8 +35,13 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   const appliedCandidatesRef = useRef(new Set());
   const endedRef = useRef(false);
 
+  const stepRef = useRef('starting');
+
   useEffect(() => {
-    startCall().catch((err) => fail(err?.message || 'The call could not be started.'));
+    startCall().catch((err) => {
+      console.warn('[calls] caller failed at step', stepRef.current, err?.name, err?.message);
+      fail(`${err?.message || 'The call could not be started.'} (step: ${stepRef.current})`);
+    });
     return () => cleanup();
   }, []);
 
@@ -56,13 +63,17 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   };
 
   const startCall = async () => {
-    const stream = await getCallMedia(type);
+    stepRef.current = 'camera/microphone';
+    const { stream, notice: mediaNotice } = await getCallMedia(type);
     localStreamRef.current = stream;
+    setNotice(mediaNotice);
+    setHasLocalVideo(stream.getVideoTracks().length > 0);
     if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
+    stepRef.current = 'connection setup';
     const pc = new RTCPeerConnection(ICE_SERVERS);
     pcRef.current = pc;
-    stream.getTracks().forEach(t => pc.addTrack(t, stream));
+    addLocalTracks(pc, stream, type, { receiveMissing: true });
 
     pc.ontrack = (e) => {
       remoteStreamRef.current = e.streams[0];
@@ -83,12 +94,17 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
       client.entities.CallSignal.update(signalIdRef.current, { caller_ice: JSON.stringify(lateCandidates) }).catch(() => {});
     };
 
+    stepRef.current = 'creating offer';
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
 
     // Wait (bounded) for ICE gathering so most candidates, including TURN
     // relay candidates, travel inside the offer.
+    stepRef.current = 'network discovery';
     await waitForIceGathering(pc, 6000);
+    console.info('[calls] ICE gathering state before sending offer:', pc.iceGatheringState);
+
+    stepRef.current = 'sending call';
 
     const signal = await client.entities.CallSignal.create({
       caller_email: currentUser.email,
@@ -101,6 +117,8 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
     });
     signalIdRef.current = signal.id;
     offerSent = true;
+    stepRef.current = 'waiting for answer';
+    console.info('[calls] call signal created; ringing');
     setSignalId(signal.id);
 
     // Poll for answer
@@ -182,17 +200,21 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
             {status === 'calling' ? 'Calling...' : status === 'active' ? 'Connected' : status === 'error' ? 'Call failed' : 'Call ended'}
           </p>
           {error && <p className="text-red-300 text-sm text-center max-w-xs px-4">{error}</p>}
+          {!error && notice && <p className="text-amber-200 text-sm text-center max-w-xs px-4">{notice}</p>}
         </div>
       )}
 
       {/* Local video pip */}
-      {type === 'video' && (
+      {type === 'video' && status === 'active' && notice && (
+        <p className="absolute top-6 left-1/2 -translate-x-1/2 z-20 text-amber-200 text-xs text-center max-w-xs px-3 py-1 rounded-full bg-black/60">{notice}</p>
+      )}
+      {type === 'video' && hasLocalVideo && (
         <video ref={localVideoRef} autoPlay playsInline muted className="absolute bottom-24 right-4 w-28 h-40 object-cover rounded-xl border-2 border-white/30 z-20" />
       )}
 
       {/* Controls */}
       <div className="absolute bottom-10 flex items-center gap-6 z-20">
-        {type === 'video' && (
+        {type === 'video' && hasLocalVideo && (
           <button onClick={toggleVideo} className={`w-14 h-14 rounded-full flex items-center justify-center ${videoOff ? 'bg-white/20' : 'bg-white/10'}`}>
             {videoOff ? <VideoOff className="w-6 h-6 text-white" /> : <Video className="w-6 h-6 text-white" />}
           </button>

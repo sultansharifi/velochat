@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><title>call fallback harness</title>
+<video id="rv" autoplay playsinline muted></video>
+<script type="module">
+import { getCallMedia, addLocalTracks } from '/src/lib/callMedia.js';
+
+// Simulate devices per peer by wrapping getUserMedia.
+const realGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+function withDevices({ camera, mic }, fn) {
+  navigator.mediaDevices.getUserMedia = async (c) => {
+    if ((c.video && !camera) || (c.audio && !mic)) {
+      throw new DOMException('Requested device not found', 'NotFoundError');
+    }
+    return realGUM(c);
+  };
+  return fn().finally(() => { navigator.mediaDevices.getUserMedia = realGUM; });
+}
+
+async function call({ type, caller, callee }) {
+  const a = await withDevices(caller, () => getCallMedia(type));
+  const b = await withDevices(callee, () => getCallMedia(type));
+  const pa = new RTCPeerConnection(), pb = new RTCPeerConnection();
+  pa.onicecandidate = e => e.candidate && pb.addIceCandidate(e.candidate).catch(() => {});
+  pb.onicecandidate = e => e.candidate && pa.addIceCandidate(e.candidate).catch(() => {});
+  const recvA = [], recvB = [];
+  pa.ontrack = e => recvA.push(e.track.kind);
+  pb.ontrack = e => recvB.push(e.track.kind);
+  addLocalTracks(pa, a.stream, type, { receiveMissing: true });   // caller (CallModal)
+  await pa.setLocalDescription(await pa.createOffer());
+  await pb.setRemoteDescription(pa.localDescription);
+  addLocalTracks(pb, b.stream, type);                              // callee (IncomingCallModal)
+  await pb.setLocalDescription(await pb.createAnswer());
+  await pa.setRemoteDescription(pb.localDescription);
+  await new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('no connection')), 8000);
+    const chk = () => pa.connectionState === 'connected' && pb.connectionState === 'connected' && (clearTimeout(t), res());
+    pa.onconnectionstatechange = chk; pb.onconnectionstatechange = chk; chk();
+  });
+  // Count media actually flowing after a moment.
+  await new Promise(r => setTimeout(r, 1500));
+  const inbound = async (pc) => {
+    const out = {};
+    (await pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp') out[s.kind] = (s.bytesReceived || 0) > 0; });
+    return out;
+  };
+  const res = {
+    callerSends: a.stream.getTracks().map(t => t.kind).sort(),
+    calleeSends: b.stream.getTracks().map(t => t.kind).sort(),
+    callerNotice: a.notice, calleeNotice: b.notice,
+    callerReceivesFlowing: await inbound(pa), calleeReceivesFlowing: await inbound(pb),
+  };
+  pa.close(); pb.close();
+  a.stream.getTracks().forEach(t => t.stop()); b.stream.getTracks().forEach(t => t.stop());
+  return res;
+}
+window.runCall = call;
+window.ready = true;
+</script>
