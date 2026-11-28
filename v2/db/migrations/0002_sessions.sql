@@ -16,7 +16,11 @@ begin;
 do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'auth_svc') then
-    create role auth_svc nologin noinherit;
+    begin
+      create role auth_svc nologin noinherit;
+    exception when duplicate_object or unique_violation then
+      null; -- created concurrently by another session
+    end;
   end if;
 end $$;
 
