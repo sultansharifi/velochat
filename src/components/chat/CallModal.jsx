@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
 import { ICE_SERVERS } from '@/lib/iceServers';
+import { getCallMedia, waitForIceGathering, attachRemoteStream, CONNECTION_FAILED_MESSAGE } from '@/lib/callMedia';
 import { PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 
 
@@ -16,7 +17,8 @@ function getInitials(name) {
 }
 
 export default function CallModal({ type, contactName, contactEmail, currentUser, onEnd }) {
-  const [status, setStatus] = useState('calling'); // calling | active | ended
+  const [status, setStatus] = useState('calling'); // calling | active | ended | error
+  const [error, setError] = useState('');
   const [muted, setMuted] = useState(false);
   const [videoOff, setVideoOff] = useState(false);
   const [signalId, setSignalId] = useState(null);
@@ -24,19 +26,37 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   const localStreamRef = useRef(null);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
+  const remoteAudioRef = useRef(null);
+  const remoteStreamRef = useRef(null);
   const pollRef = useRef(null);
+  const signalIdRef = useRef(null);
   const appliedCandidatesRef = useRef(new Set());
+  const endedRef = useRef(false);
 
   useEffect(() => {
-    startCall();
+    startCall().catch((err) => fail(err?.message || 'The call could not be started.'));
     return () => cleanup();
   }, []);
 
+  // Re-attach streams whenever the elements re-render.
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+    const remoteEl = type === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
+    attachRemoteStream(remoteEl, remoteStreamRef.current);
+  });
+
+  const fail = (message) => {
+    if (endedRef.current) return;
+    cleanup();
+    setError(message);
+    setStatus('error');
+    if (signalIdRef.current) {
+      client.entities.CallSignal.update(signalIdRef.current, { status: 'ended' }).catch(() => {});
+    }
+  };
+
   const startCall = async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: type === 'video',
-    });
+    const stream = await getCallMedia(type);
     localStreamRef.current = stream;
     if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
@@ -45,18 +65,30 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
     stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
     pc.ontrack = (e) => {
-      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = e.streams[0];
+      remoteStreamRef.current = e.streams[0];
+      const remoteEl = type === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
+      attachRemoteStream(remoteEl, e.streams[0]);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') setStatus('active');
+      if (pc.connectionState === 'failed') fail(CONNECTION_FAILED_MESSAGE);
+    };
+
+    // Candidates found after the offer is sent are trickled through caller_ice.
+    const lateCandidates = [];
+    let offerSent = false;
+    pc.onicecandidate = (e) => {
+      if (!e.candidate || !offerSent || !signalIdRef.current) return;
+      lateCandidates.push(e.candidate.toJSON());
+      client.entities.CallSignal.update(signalIdRef.current, { caller_ice: JSON.stringify(lateCandidates) }).catch(() => {});
     };
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
 
-    // Wait for ICE gathering
-    await new Promise(resolve => {
-      if (pc.iceGatheringState === 'complete') return resolve();
-      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); };
-      setTimeout(resolve, 3000);
-    });
+    // Wait (bounded) for ICE gathering so most candidates, including TURN
+    // relay candidates, travel inside the offer.
+    await waitForIceGathering(pc, 6000);
 
     const signal = await client.entities.CallSignal.create({
       caller_email: currentUser.email,
@@ -67,22 +99,28 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
       status: 'pending',
       offer_sdp: JSON.stringify(pc.localDescription),
     });
+    signalIdRef.current = signal.id;
+    offerSent = true;
     setSignalId(signal.id);
 
     // Poll for answer
     pollRef.current = setInterval(async () => {
-      const updated = await client.entities.CallSignal.filter({ id: signal.id });
-      const s = updated[0];
+      let s;
+      try {
+        s = await client.entities.CallSignal.get(signal.id);
+      } catch {
+        return;
+      }
       if (!s) return;
       if (s.status === 'rejected' || s.status === 'ended') {
         clearInterval(pollRef.current);
+        cleanup();
         setStatus('ended');
         setTimeout(onEnd, 1500);
         return;
       }
       if (s.answer_sdp && !pc.remoteDescription) {
         await pc.setRemoteDescription(JSON.parse(s.answer_sdp));
-        setStatus('active');
       }
       if (s.callee_ice && pc.remoteDescription) {
         for (const candidate of JSON.parse(s.callee_ice)) {
@@ -91,11 +129,11 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
             appliedCandidatesRef.current.add(key);
             try {
               await pc.addIceCandidate(new RTCIceCandidate(candidate));
-            } catch {}
+            } catch { /* ignore malformed candidate */ }
           }
         }
       }
-    }, 2000);
+    }, 1500);
   };
 
   const cleanup = () => {
@@ -105,9 +143,10 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   };
 
   const endCall = async () => {
+    endedRef.current = true;
     cleanup();
     if (signalId) {
-      await client.entities.CallSignal.update(signalId, { status: 'ended' });
+      await client.entities.CallSignal.update(signalId, { status: 'ended' }).catch(() => {});
     }
     setStatus('ended');
     onEnd();
@@ -125,21 +164,24 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
 
   return createPortal(
     <div className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center">
-      {/* Remote video */}
-      {type === 'video' && (
+      {/* Remote media: video element for video calls, audio element for voice calls */}
+      {type === 'video' ? (
         <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+      ) : (
+        <audio ref={remoteAudioRef} autoPlay />
       )}
 
       {/* Avatar overlay when no video */}
-      {(type === 'voice' || status === 'calling') && (
+      {(type === 'voice' || status !== 'active') && (
         <div className="flex flex-col items-center gap-4 z-10">
           <div className={`w-24 h-24 rounded-full flex items-center justify-center text-white text-3xl font-bold ${getColor(contactName)}`}>
             {getInitials(contactName)}
           </div>
           <h2 className="text-white text-2xl font-semibold">{contactName}</h2>
           <p className="text-white/70 text-sm">
-            {status === 'calling' ? 'Calling...' : status === 'active' ? 'Connected' : 'Call ended'}
+            {status === 'calling' ? 'Calling...' : status === 'active' ? 'Connected' : status === 'error' ? 'Call failed' : 'Call ended'}
           </p>
+          {error && <p className="text-red-300 text-sm text-center max-w-xs px-4">{error}</p>}
         </div>
       )}
 
