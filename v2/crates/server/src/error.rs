@@ -17,6 +17,9 @@ pub enum ApiError {
     Timeout,
     RateLimited,
     Internal,
+    BadRequest,
+    Unauthorized,
+    Unavailable,
 }
 
 impl ApiError {
@@ -27,6 +30,9 @@ impl ApiError {
             ApiError::Timeout => StatusCode::REQUEST_TIMEOUT,
             ApiError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+            ApiError::BadRequest => StatusCode::BAD_REQUEST,
+            ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
+            ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -37,12 +43,22 @@ impl ApiError {
             ApiError::Timeout => "timeout",
             ApiError::RateLimited => "rate_limited",
             ApiError::Internal => "internal_error",
+            ApiError::BadRequest => "bad_request",
+            ApiError::Unauthorized => "invalid_token",
+            ApiError::Unavailable => "unavailable",
         }
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status(), Json(Body { error: self.code() })).into_response()
+        let mut res = (self.status(), Json(Body { error: self.code() })).into_response();
+        if self == ApiError::Unauthorized {
+            res.headers_mut().insert(
+                axum::http::header::WWW_AUTHENTICATE,
+                axum::http::HeaderValue::from_static("Bearer"),
+            );
+        }
+        res
     }
 }

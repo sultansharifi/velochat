@@ -25,7 +25,12 @@ begin
     'delivery_svc', 'media_svc', 'auditor', 'ops_readonly'
   ] loop
     if not exists (select 1 from pg_roles where rolname = r) then
-      execute format('create role %I nologin noinherit', r);
+      begin
+        execute format('create role %I nologin noinherit', r);
+      exception when duplicate_object or unique_violation then
+        -- Another session created it concurrently (roles are cluster-wide).
+        null;
+      end;
     end if;
   end loop;
 end $$;

@@ -24,7 +24,7 @@ No requirement is "Implemented" or "Verified" yet. Standards references are chap
 | **AuthN / sessions** |||||
 | SR-A01 | Passkeys (WebAuthn) as primary login; no SMS-only path | ASVS V6; NIST 800-63B | 1 | Integration tests | Designed |
 | SR-A02 | Registration lock with attempt limits | ASVS V6 | 1 | Brute-force test | Designed |
-| SR-A03 | Access token ≤ 15 min; refresh rotation + reuse detection; device-bound | ASVS V7 | 1 | Replay test | Designed |
+| SR-A03 | Access token ≤ 15 min; refresh rotation + reuse detection; device-bound | ASVS V7 | 1 | Replay test | **Partly implemented** (v2 migration 0002 + session API: 15-min opaque tokens, hashed at rest, rotation, reuse revokes family; replay tests pass). Device-key proof-of-possession not yet done |
 | SR-A04 | Uniform responses for existing/non-existing accounts | ASVS V6; API2 | 1 | Enumeration test | Designed |
 | SR-A05 | Argon2id for any password/PIN hash (≥ 64 MiB, t ≥ 3) | ASVS V6 | 1 | Unit test of params | Designed |
 | SR-A06 | Log-out-all-devices and per-device revoke | ASVS V7 | 1 | Tests | Designed |

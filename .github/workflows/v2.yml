@@ -26,6 +26,15 @@ jobs:
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       # Pinned by commit SHA (actions/checkout v4.3.1).
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -42,6 +51,10 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Tests
         run: cargo test --locked
+      - name: Database-backed tests (run as least-privilege role auth_svc)
+        env:
+          VELOCHAT_TEST_DATABASE_URL: postgresql://postgres:ci-only-throwaway@localhost:5432/postgres
+        run: cargo test --locked -- --ignored
       - name: cargo-deny (advisories, licences, bans, sources)
         run: |
           cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"

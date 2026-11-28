@@ -14,7 +14,7 @@ use velochat_server::app::{router, AppState};
 use velochat_server::config::Config;
 
 fn app_with(cfg: Config) -> Router {
-    router(AppState::new(cfg))
+    router(AppState::with_sessions(cfg, None))
 }
 
 fn req(method: &str, uri: &str, body: Body, peer: [u8; 4]) -> Request<Body> {
@@ -155,4 +155,54 @@ async fn request_without_peer_address_fails_closed() {
     let res = app_with(Config::default()).oneshot(r).await.unwrap();
     assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(json(res).await["error"], "internal_error");
+}
+
+#[tokio::test]
+async fn session_routes_answer_503_without_database() {
+    let res = app_with(Config::default())
+        .oneshot(req("GET", "/v1/session", Body::empty(), [10, 0, 0, 1]))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(json(res).await["error"], "unavailable");
+}
+
+#[tokio::test]
+async fn malformed_refresh_body_is_400_not_500() {
+    let cfg = Config::default();
+    let store = velochat_server::sessions::SessionStore::connect_lazy(
+        "postgres://nobody@127.0.0.1:1/none",
+        None,
+    )
+    .unwrap();
+    let app = router(AppState::with_sessions(cfg, Some(store)));
+    let mut r = req(
+        "POST",
+        "/v1/session/refresh",
+        Body::from("{\"refresh_token\": 5, \"extra\": true}"),
+        [10, 0, 0, 1],
+    );
+    r.headers_mut()
+        .insert("content-type", "application/json".parse().unwrap());
+    let res = app.clone().oneshot(r).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+    // A well-formed but bogus token is rejected before any DB access.
+    let mut r = req(
+        "POST",
+        "/v1/session/refresh",
+        Body::from("{\"refresh_token\": \"not-a-token\"}"),
+        [10, 0, 0, 1],
+    );
+    r.headers_mut()
+        .insert("content-type", "application/json".parse().unwrap());
+    let res = app.clone().oneshot(r).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+
+    // Missing or malformed bearer header is 401, also without DB access.
+    let res = app
+        .oneshot(req("GET", "/v1/session", Body::empty(), [10, 0, 0, 1]))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
