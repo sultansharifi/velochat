@@ -39,3 +39,21 @@ Not tested: anything over real TLS or a real network, load, timeouts under slow 
 memory behaviour of the rate limiter under attack volume, and concurrent prekey claims
 (the `for update skip locked` path was exercised single-session only). No messaging,
 authentication or cryptography exists in v2 yet, so none was tested.
+
+## v2 — Phase 1 sessions (SR-A03), 2026-11-28
+Same container (rustc 1.97.0, PostgreSQL 16.15). Service connections ran as role `auth_svc`
+(`SET ROLE`), so the tests also prove that role's grants are enough and that nothing wider is needed.
+
+| Check | Command | Result |
+|---|---|---|
+| fmt / clippy `-D warnings` | as above | Pass |
+| Unit tests | `cargo test` (adds token minting/hashing, secret redaction in config) | **18 passed** |
+| HTTP tests without DB | `cargo test` (adds 503 without DB, 400 on malformed body, 401 on bad token before DB access) | **9 passed** |
+| DB-backed session tests | `VELOCHAT_TEST_DATABASE_URL=… cargo test -- --ignored`: full lifecycle over HTTP (whoami, rotate, old token dead, replay of used refresh token → whole family revoked + audit event + chain intact), logout / logout-all, cannot start a session on another account's device, DB stores only hashes, 10 rounds of two concurrent refreshes with the same token → exactly one rotates, the other is treated as reuse | **5 passed** |
+| SQL tests | `db/tests/run.sh` (0001 + new 0002 S01–S25: issue, rotate, reuse, expiry, device/account revocation, privileges) | **60 passed** |
+| Supply chain | `cargo deny --locked check` | advisories ok, bans ok, licenses ok, sources ok (sqlx uses OS trust roots; `webpki-roots` not pulled in) |
+
+Not done / not tested: device-key proof-of-possession on refresh (SR-A03 "device-bound" part),
+first-session issuance (needs passkey login), refresh-token reuse races across separate servers
+(single DB, row locks only), and audit writes are best-effort (a failed audit insert is logged, not fatal).
+

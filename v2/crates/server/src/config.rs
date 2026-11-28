@@ -12,6 +12,25 @@ pub enum ConfigError {
     Invalid { name: &'static str, reason: String },
 }
 
+/// A value that must never be printed (database URL with password, keys).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(v: impl Into<String>) -> Self {
+        Self(v.into())
+    }
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret([redacted])")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     /// Address to listen on. Defaults to loopback so the service is only
@@ -25,6 +44,10 @@ pub struct Config {
     pub rate_limit_per_minute: u32,
     /// Proxies whose `X-Forwarded-For` header is trusted (e.g. local Caddy).
     pub trusted_proxies: Vec<IpAddr>,
+    /// PostgreSQL connection URL. Without it, session endpoints answer 503.
+    pub database_url: Option<Secret>,
+    /// Role to `SET ROLE` to after connecting (least privilege), e.g. `auth_svc`.
+    pub db_role: Option<String>,
 }
 
 impl Default for Config {
@@ -35,6 +58,8 @@ impl Default for Config {
             request_timeout: Duration::from_secs(10),
             rate_limit_per_minute: 120,
             trusted_proxies: Vec::new(),
+            database_url: None,
+            db_role: None,
         }
     }
 }
@@ -78,6 +103,29 @@ impl Config {
                 })
                 .collect::<Result<_, _>>()?;
         }
+        if let Some(v) = get("VELOCHAT_DATABASE_URL") {
+            if !(v.starts_with("postgres://") || v.starts_with("postgresql://")) {
+                return Err(ConfigError::Invalid {
+                    name: "VELOCHAT_DATABASE_URL",
+                    reason: "expected a postgres:// URL".into(),
+                });
+            }
+            cfg.database_url = Some(Secret::new(v));
+        }
+        if let Some(v) = get("VELOCHAT_DB_ROLE") {
+            let ok = !v.is_empty()
+                && v.len() <= 63
+                && v.starts_with(|c: char| c.is_ascii_lowercase())
+                && v.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !ok {
+                return Err(ConfigError::Invalid {
+                    name: "VELOCHAT_DB_ROLE",
+                    reason: "expected a lower-case role name".into(),
+                });
+            }
+            cfg.db_role = Some(v);
+        }
         Ok(cfg)
     }
 
@@ -104,6 +152,7 @@ where
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use std::collections::HashMap;
@@ -150,5 +199,29 @@ mod tests {
         assert_eq!(cfg.bind.port(), 9000);
         assert_eq!(cfg.rate_limit_per_minute, 30);
         assert_eq!(cfg.trusted_proxies.len(), 2);
+    }
+
+    #[test]
+    fn database_url_is_never_printed() {
+        let cfg = Config::from_lookup(lookup(&[(
+            "VELOCHAT_DATABASE_URL",
+            "postgres://svc:hunter2@db/velochat",
+        )]))
+        .unwrap();
+        let shown = format!("{cfg:?}");
+        assert!(!shown.contains("hunter2"), "{shown}");
+        assert!(shown.contains("redacted"));
+    }
+
+    #[test]
+    fn rejects_unsafe_role_names() {
+        for bad in ["Auth", "auth;drop", "", "1abc", "a b"] {
+            assert!(
+                Config::from_lookup(lookup(&[("VELOCHAT_DB_ROLE", bad)])).is_err(),
+                "{bad}"
+            );
+        }
+        let cfg = Config::from_lookup(lookup(&[("VELOCHAT_DB_ROLE", "auth_svc")])).unwrap();
+        assert_eq!(cfg.db_role.as_deref(), Some("auth_svc"));
     }
 }

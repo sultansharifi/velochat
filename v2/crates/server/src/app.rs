@@ -21,19 +21,35 @@ use crate::client_ip::client_ip;
 use crate::config::Config;
 use crate::error::ApiError;
 use crate::rate_limit::RateLimiter;
+use crate::sessions::{SessionStore, StoreError};
 
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
     pub limiter: Arc<RateLimiter>,
+    /// `None` when no database is configured: session routes answer 503.
+    pub sessions: Option<SessionStore>,
 }
 
 impl AppState {
-    pub fn new(config: Config) -> Self {
+    /// Build state from config. Connects to the database lazily if configured.
+    pub fn new(config: Config) -> Result<Self, StoreError> {
+        let sessions = match &config.database_url {
+            Some(url) => Some(SessionStore::connect_lazy(
+                url.expose(),
+                config.db_role.clone(),
+            )?),
+            None => None,
+        };
+        Ok(Self::with_sessions(config, sessions))
+    }
+
+    pub fn with_sessions(config: Config, sessions: Option<SessionStore>) -> Self {
         let limiter = RateLimiter::per_minute(config.rate_limit_per_minute);
         Self {
             config: Arc::new(config),
             limiter: Arc::new(limiter),
+            sessions,
         }
     }
 }
@@ -129,6 +145,7 @@ pub fn router(state: AppState) -> Router {
 
     let mut app = Router::new()
         .route("/healthz", get(healthz))
+        .merge(crate::session_api::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(cfg.max_body_bytes))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(

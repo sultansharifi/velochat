@@ -3,10 +3,10 @@
 \set ON_ERROR_STOP 1
 set client_min_messages = notice;
 
-create schema t;
+create schema if not exists t;
 
 -- Run q as role r; return the SQLSTATE it fails with, or 'ok'.
-create function t.try(r text, q text) returns text language plpgsql as $$
+create or replace function t.try(r text, q text) returns text language plpgsql as $$
 begin
   execute format('set local role %I', r);
   execute q;
@@ -16,7 +16,7 @@ exception when others then
   return sqlstate;
 end $$;
 
-create function t.expect(name text, got text, want text) returns void language plpgsql as $$
+create or replace function t.expect(name text, got text, want text) returns void language plpgsql as $$
 begin
   if got is distinct from want then
     raise exception 'FAIL %: got %, want %', name, got, want;

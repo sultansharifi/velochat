@@ -22,7 +22,17 @@ async fn main() {
         }
     };
     let bind = config.bind;
-    let app = router(AppState::new(config));
+    let state = match AppState::new(config) {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::error!(error = %e, "invalid database configuration");
+            std::process::exit(2);
+        }
+    };
+    if state.sessions.is_none() {
+        tracing::warn!("VELOCHAT_DATABASE_URL not set: session endpoints will answer 503");
+    }
+    let app = router(state);
 
     let listener = match tokio::net::TcpListener::bind(bind).await {
         Ok(l) => l,
