@@ -1,0 +1,158 @@
+//! End-to-end tests of the hardened HTTP stack (router + middleware),
+//! driven in-process with `tower::ServiceExt::oneshot`.
+#![allow(clippy::unwrap_used)]
+
+use std::net::SocketAddr;
+
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+use velochat_server::app::{router, AppState};
+use velochat_server::config::Config;
+
+fn app_with(cfg: Config) -> Router {
+    router(AppState::new(cfg))
+}
+
+fn req(method: &str, uri: &str, body: Body, peer: [u8; 4]) -> Request<Body> {
+    let mut r = Request::builder()
+        .method(method)
+        .uri(uri)
+        .body(body)
+        .unwrap();
+    r.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from((peer, 40000))));
+    r
+}
+
+async fn json(res: axum::response::Response) -> serde_json::Value {
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn healthz_ok_with_security_headers_and_request_id() {
+    let res = app_with(Config::default())
+        .oneshot(req("GET", "/healthz", Body::empty(), [10, 0, 0, 1]))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let h = res.headers();
+    assert_eq!(h["x-content-type-options"], "nosniff");
+    assert_eq!(h["x-frame-options"], "DENY");
+    assert_eq!(h["referrer-policy"], "no-referrer");
+    assert_eq!(h["cache-control"], "no-store");
+    assert_eq!(h["cross-origin-resource-policy"], "same-origin");
+    assert!(h["strict-transport-security"]
+        .to_str()
+        .unwrap()
+        .starts_with("max-age="));
+    assert_eq!(
+        h["content-security-policy"],
+        "default-src 'none'; frame-ancestors 'none'"
+    );
+    assert!(!h["x-request-id"].is_empty());
+    assert_eq!(json(res).await["status"], "ok");
+}
+
+#[tokio::test]
+async fn client_supplied_request_id_is_propagated() {
+    let mut r = req("GET", "/healthz", Body::empty(), [10, 0, 0, 1]);
+    r.headers_mut()
+        .insert("x-request-id", "abc-123".parse().unwrap());
+    let res = app_with(Config::default()).oneshot(r).await.unwrap();
+    assert_eq!(res.headers()["x-request-id"], "abc-123");
+}
+
+#[tokio::test]
+async fn unknown_route_is_json_404_with_headers() {
+    let res = app_with(Config::default())
+        .oneshot(req("GET", "/nope", Body::empty(), [10, 0, 0, 1]))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(json(res).await["error"], "not_found");
+}
+
+#[tokio::test]
+async fn oversized_body_is_rejected_with_413_json() {
+    let cfg = Config {
+        max_body_bytes: 1024,
+        ..Config::default()
+    };
+    let mut r = req(
+        "POST",
+        "/healthz",
+        Body::from(vec![b'a'; 4096]),
+        [10, 0, 0, 1],
+    );
+    r.headers_mut()
+        .insert("content-length", "4096".parse().unwrap());
+    let res = app_with(cfg).oneshot(r).await.unwrap();
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(res.headers().contains_key("x-request-id"));
+    assert_eq!(json(res).await["error"], "payload_too_large");
+}
+
+#[tokio::test]
+async fn rate_limit_returns_429_per_client_ip() {
+    let cfg = Config {
+        rate_limit_per_minute: 3,
+        ..Config::default()
+    };
+    let app = app_with(cfg);
+    for _ in 0..3 {
+        let res = app
+            .clone()
+            .oneshot(req("GET", "/healthz", Body::empty(), [10, 0, 0, 7]))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+    let res = app
+        .clone()
+        .oneshot(req("GET", "/healthz", Body::empty(), [10, 0, 0, 7]))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(res.headers()["x-frame-options"], "DENY");
+    assert_eq!(json(res).await["error"], "rate_limited");
+
+    // A different client is unaffected.
+    let res = app
+        .oneshot(req("GET", "/healthz", Body::empty(), [10, 0, 0, 8]))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn spoofed_forwarded_for_does_not_evade_rate_limit() {
+    let cfg = Config {
+        rate_limit_per_minute: 1,
+        ..Config::default()
+    };
+    let app = app_with(cfg);
+    for (i, expected) in [(1u8, StatusCode::OK), (2, StatusCode::TOO_MANY_REQUESTS)] {
+        let mut r = req("GET", "/healthz", Body::empty(), [10, 0, 0, 9]);
+        r.headers_mut()
+            .insert("x-forwarded-for", format!("1.1.1.{i}").parse().unwrap());
+        let res = app.clone().oneshot(r).await.unwrap();
+        assert_eq!(res.status(), expected);
+    }
+}
+
+#[tokio::test]
+async fn request_without_peer_address_fails_closed() {
+    let r = Request::builder()
+        .uri("/healthz")
+        .body(Body::empty())
+        .unwrap();
+    let res = app_with(Config::default()).oneshot(r).await.unwrap();
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(json(res).await["error"], "internal_error");
+}

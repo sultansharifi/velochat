@@ -1,0 +1,48 @@
+use std::net::SocketAddr;
+
+use tracing_subscriber::EnvFilter;
+use velochat_server::app::{router, AppState};
+use velochat_server::config::Config;
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .with_current_span(true)
+        .init();
+
+    let config = match Config::from_env() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!(error = %e, "invalid configuration");
+            std::process::exit(2);
+        }
+    };
+    let bind = config.bind;
+    let app = router(AppState::new(config));
+
+    let listener = match tokio::net::TcpListener::bind(bind).await {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::error!(error = %e, %bind, "cannot bind");
+            std::process::exit(1);
+        }
+    };
+    tracing::info!(%bind, "listening");
+
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+        tracing::info!("shutting down");
+    });
+    if let Err(e) = server.await {
+        tracing::error!(error = %e, "server error");
+        std::process::exit(1);
+    }
+}

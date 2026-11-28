@@ -21,5 +21,21 @@ Only tests that were actually executed are listed. Environment: cloud Linux cont
 ## Phase 0.5 — legacy hotfixes
 See [PHASE_0_5_HOTFIXES.md](PHASE_0_5_HOTFIXES.md#tests-actually-run). Summary: 11 of 12 attack cases are now blocked, C07 remains open, and P01–P09 pass. lint, typecheck and build pass. Nothing was tested against real Supabase.
 
-## v2 (rebuild)
-No code exists yet; **no v2 tests have been run.**
+## v2 (rebuild) — Phase 1 foundation, 2026-11-28
+Run locally in the development container (rustc 1.97.0, PostgreSQL 16.15). CI runs the same
+commands in `.github/workflows/v2.yml`; its results are on the pull request.
+
+| Check | Command | Result |
+|---|---|---|
+| Format | `cargo fmt --all --check` | Pass |
+| Lint | `cargo clippy --all-targets -- -D warnings` | Pass (0 warnings) |
+| Unit tests | `cargo test` (config, client IP, rate limiter) | **12 passed, 0 failed** |
+| HTTP integration tests | `cargo test` (`crates/server/tests/http.rs`): security headers, request-id set/propagated, JSON 404, 413 on oversized body, 429 per client IP, spoofed `X-Forwarded-For` does not evade the limit, missing peer address fails closed | **7 passed, 0 failed** |
+| Supply chain | `cargo deny --locked check` (cargo-deny 0.22.2) | advisories ok, bans ok, licenses ok, sources ok |
+| DB privileges and constraints | `db/tests/run.sh` on a throwaway PostgreSQL 16 database | **35 passed, 0 failed** (zone isolation Z01–Z09, delivery D01–D10, keys K01–K05, identity I01–I02, audit A01–A09 incl. tamper detection) |
+| Harness self-check | same, with one expectation deliberately inverted | Fails with exit 3, as it should |
+
+Not tested: anything over real TLS or a real network, load, timeouts under slow clients,
+memory behaviour of the rate limiter under attack volume, and concurrent prekey claims
+(the `for update skip locked` path was exercised single-session only). No messaging,
+authentication or cryptography exists in v2 yet, so none was tested.
