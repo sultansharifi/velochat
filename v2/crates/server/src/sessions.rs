@@ -133,6 +133,22 @@ impl SessionStore {
         ))
     }
 
+    /// Public auth key of the device owning this refresh token, if any.
+    pub async fn refresh_auth_key(
+        &self,
+        presented: TokenHash,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        let row = sqlx::query("select auth.refresh_auth_key($1)")
+            .bind(&presented.0[..])
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.try_get(0)?)
+    }
+
+    pub async fn audit_event(&self, event: &str) {
+        self.audit(event, None, None).await;
+    }
+
     pub async fn authenticate(&self, access: TokenHash) -> Result<Option<Principal>, StoreError> {
         let row = sqlx::query("select account_id, device_id, family_id from auth.authenticate($1)")
             .bind(&access.0[..])

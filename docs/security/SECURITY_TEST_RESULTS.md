@@ -57,3 +57,17 @@ Not done / not tested: device-key proof-of-possession on refresh (SR-A03 "device
 first-session issuance (needs passkey login), refresh-token reuse races across separate servers
 (single DB, row locks only), and audit writes are best-effort (a failed audit insert is logged, not fatal).
 
+## v2 — device-bound refresh (SR-A03 proof of possession), 2026-11-28
+| Check | Result |
+|---|---|
+| fmt / clippy `-D warnings` | Pass |
+| `cargo test` unit (adds 5 `pop` tests: valid signature, bound to token and timestamp, other device's key rejected, malformed/small-order key rejected, skew window) | **23 passed** |
+| HTTP tests without DB | **9 passed** |
+| DB-backed tests as `auth_svc` (adds: attacker key refused, stale/future timestamp refused, missing signature 400, failed attempts do not burn the token, bad proof audited, device without key fails closed) | **7 passed** |
+| `db/tests/run.sh` (adds P01–P05) | **65 passed** |
+| `cargo deny --locked check` (adds ed25519-dalek 3.0.0) | ok |
+
+Design note: a bad signature on a valid token is audited but does not revoke the session, so someone
+holding only a stolen token cannot log the real user out. Not done: device registration endpoint
+(passkey flow) that sets the key; key rotation.
+

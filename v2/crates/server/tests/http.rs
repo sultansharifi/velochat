@@ -191,7 +191,7 @@ async fn malformed_refresh_body_is_400_not_500() {
     let mut r = req(
         "POST",
         "/v1/session/refresh",
-        Body::from("{\"refresh_token\": \"not-a-token\"}"),
+        Body::from("{\"refresh_token\": \"not-a-token\", \"timestamp\": 1, \"signature\": \"x\"}"),
         [10, 0, 0, 1],
     );
     r.headers_mut()

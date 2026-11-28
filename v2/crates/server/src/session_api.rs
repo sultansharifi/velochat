@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::error::ApiError;
+use crate::pop;
 use crate::sessions::{Principal, RefreshOutcome, SessionStore, TokenPair, ACCESS_TTL_SECS};
 use crate::tokens::{self, TokenHash};
 
@@ -36,6 +37,10 @@ pub fn routes() -> Router<AppState> {
 #[serde(deny_unknown_fields)]
 struct RefreshRequest {
     refresh_token: String,
+    /// Unix seconds, signed together with the token (see `pop`).
+    timestamp: u64,
+    /// base64url Ed25519 signature by the device auth key.
+    signature: String,
 }
 
 #[derive(Serialize)]
@@ -104,6 +109,33 @@ async fn refresh(
     let store = store(&state)?;
     let Json(req) = body.map_err(|_| ApiError::BadRequest)?;
     let hash = tokens::hash_presented(&req.refresh_token).ok_or(ApiError::Unauthorized)?;
+
+    // Proof of possession: the request must be signed by the device's key.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .map_err(|_| ApiError::Internal)?;
+    if !pop::timestamp_fresh(req.timestamp, now) {
+        return Err(ApiError::Unauthorized);
+    }
+    let key = store.refresh_auth_key(hash).await.map_err(|e| {
+        tracing::error!(error = %e, "refresh key lookup failed");
+        ApiError::Internal
+    })?;
+    // Unknown token, or a device without a registered key: fail closed.
+    let Some(key) = key else {
+        return Err(ApiError::Unauthorized);
+    };
+    if !pop::verify(
+        &key,
+        &pop::refresh_message(&hash, req.timestamp),
+        &req.signature,
+    ) {
+        tracing::warn!("refresh with invalid device signature");
+        store.audit_event("session.refresh_bad_proof").await;
+        return Err(ApiError::Unauthorized);
+    }
+
     let (outcome, pair) = store.refresh(hash).await.map_err(|e| {
         tracing::error!(error = %e, "refresh failed");
         ApiError::Internal
