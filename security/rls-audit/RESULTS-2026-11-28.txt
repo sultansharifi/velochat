@@ -1,0 +1,30 @@
+--- C01 group member rewrites another member's message text and sender
+RESULT C01 rows_now=Meeting cancelled / sender=alice@example.test
+--- C02 group member removes the admin and makes self admin
+RESULT C02 members=mallory@example.test,bob@example.test admin=mallory@example.test
+--- C03 group member adds an outsider without admin approval
+RESULT C03 members=alice@example.test,bob@example.test,mallory@example.test,carol@example.test
+--- C04 group member deletes the whole group (cascades every message)
+RESULT C04 group_rows_left=0
+RESULT C04 group_messages_left=0
+--- C05 any signed-in user enumerates every account email
+RESULT C05 visible_emails=alice@example.test,bob@example.test,carol@example.test,mallory@example.test
+--- C06 any signed-in user reads stories of strangers plus who viewed them
+RESULT C06 story_of=carol@example.test viewed_by=bob@example.test
+--- C07 user drags strangers into a new group without consent
+RESULT C07 spam_groups=1
+--- C08 user forges call-history rows involving other people
+RESULT C08 forged_calls=1
+--- C09 anonymous (not signed in) caller lists every uploaded object
+RESULT C09 anon_sees=00000000-0000-0000-0000-00000000000a/1700000000-passport_scan.jpg
+--- N01 (control) non-member reads a 1:1 conversation message
+RESULT N01 leaked_rows=0
+--- N02 (control) insert a message with someone else as sender
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:106: ERROR:  new row violates row-level security policy for table "messages"
+--- N03 (control) read password hashes
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:113: ERROR:  permission denied for table profile_secrets
+--- N04 (control) anonymous reads profiles
+RESULT N04 anon_profiles=0
+--- I01 server operator (DB dump) reads message plaintext
+RESULT I01 plaintext_in_db=Meet at 10
+RESULT I01 plaintext_in_db=private A->B
