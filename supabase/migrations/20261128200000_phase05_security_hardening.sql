@@ -3,6 +3,14 @@
 -- (F-02 .. F-12). It does NOT add end-to-end encryption: messages remain
 -- readable by the server operator until the v2 rebuild.
 
+-- Stop with a clear message if the base schema has not been applied.
+do $$
+begin
+  if to_regclass('public.conversations') is null then
+    raise exception 'Base schema missing: run supabase/migrations/20260715220000_initial_schema.sql first, in this same Supabase project.';
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------------------
 -- Helpers (security definer so policies don't recurse through RLS)
 -- ---------------------------------------------------------------------------
