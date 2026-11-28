@@ -1,6 +1,6 @@
 # Cryptographic Protocol Selection
 
-Status: **Phase 0 decision record, pending one licensing decision by the owner (§5).**
+Status: **Phase 0 decision record. Licence decision (§5) made by the owner on 2026-11-28: option 1, accept AGPL-3.0.**
 Rule: no custom cryptographic primitives or protocols. We compose audited libraries only.
 
 ## 1. Requirements
@@ -61,7 +61,7 @@ Account→identity-key mappings are published in an append-only verifiable log (
 * A client never accepts a lower version than the highest it has seen from that peer (sticky upgrade); suites are negotiated through signed KeyPackages / prekey bundles, so a server cannot strip PQ prekeys without the client noticing (libsignal requires the Kyber/ML-KEM prekey in PQXDH-capable bundles — verify in Phase 2 tests).
 * Algorithms can be rotated by shipping a new suite ID; old suites get a sunset date.
 
-## 5. Decision required from the owner: libsignal licence
+## 5. Owner decision (2026-11-28): libsignal licence — option 1 chosen
 libsignal is **AGPL-3.0**. Using it means the client apps (and any server code that links it) must be distributed under AGPL-compatible terms with source available to users. Options:
 1. **Accept AGPL** (recommended if the project can be open source): best-in-class PQ 1:1 security today.
 2. **MLS for everything** (OpenMLS, MIT): one protocol, permissive licence, but no standard PQ suite yet and less field-proven for 1:1 UX (sealed sender, safety numbers would be built from MLS primitives by us — more design risk).

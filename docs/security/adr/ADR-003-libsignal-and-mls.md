@@ -1,6 +1,6 @@
 # ADR-003: libsignal for 1:1, MLS (OpenMLS) for groups
 
-Status: **Proposed — blocked on owner licence decision (AGPL-3.0)** · 2026-11-28
+Status: **Accepted** · 2026-11-28 (owner chose libsignal + MLS with AGPL-3.0 open-source clients)
 
 ## Decision
 1:1: libsignal (PQXDH, Double Ratchet + SPQR, sealed sender, safety numbers). Groups ≥3: MLS RFC 9420 via OpenMLS

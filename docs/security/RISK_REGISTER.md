@@ -4,7 +4,7 @@
 |---|---|---|---|---|---|
 | R-LEG-01 | Current Velochat: plaintext storage, tampering, membership takeover, public media (F-01–F-06) | Critical | Owner | **Open** — Phase 0.5 hotfix proposed; tell users chats are not E2EE | Now |
 | R-LEG-02 | Committed TURN credentials (F-07) | High | Owner | **Open** — rotate immediately | Now |
-| R-LIC-01 | libsignal AGPL-3.0 obligations | High (business) | Owner | **Decision needed** | Before Phase 1 |
+| R-LIC-01 | libsignal AGPL-3.0 obligations | High (business) | Owner | **Accepted 2026-11-28**: clients and linking server code published under AGPL-3.0; add LICENSE + source-offer in Phase 1 | Phase 1 |
 | R-PQ-01 | MLS groups without standard PQ suite | Medium | SEC | Accept until IETF suite available; track | Quarterly |
 | R-KT-01 | Key substitution detectable only via safety numbers until key transparency ships | Medium | SEC | Mitigate in Phase 2–3 | Phase 3 |
 | R-DEV-01 | Device compromise by spyware | High | SEC | Accept; document; reduce exposure (disappearing msgs, app lock) | Each release |
