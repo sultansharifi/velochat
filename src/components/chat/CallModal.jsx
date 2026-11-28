@@ -36,6 +36,8 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   const endedRef = useRef(false);
 
   const stepRef = useRef('starting');
+  const [step, setStepState] = useState('starting');
+  const setStep = (v) => { stepRef.current = v; setStepState(v); };
 
   useEffect(() => {
     startCall().catch((err) => {
@@ -63,14 +65,14 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   };
 
   const startCall = async () => {
-    stepRef.current = 'camera/microphone';
+    setStep('camera/microphone');
     const { stream, notice: mediaNotice } = await getCallMedia(type);
     localStreamRef.current = stream;
     setNotice(mediaNotice);
     setHasLocalVideo(stream.getVideoTracks().length > 0);
     if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
-    stepRef.current = 'connection setup';
+    setStep('connection setup');
     const pc = new RTCPeerConnection(ICE_SERVERS);
     pcRef.current = pc;
     addLocalTracks(pc, stream, type, { receiveMissing: true });
@@ -94,19 +96,19 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
       client.entities.CallSignal.update(signalIdRef.current, { caller_ice: JSON.stringify(lateCandidates) }).catch(() => {});
     };
 
-    stepRef.current = 'creating offer';
+    setStep('creating offer');
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
 
     // Wait (bounded) for ICE gathering so most candidates, including TURN
     // relay candidates, travel inside the offer.
-    stepRef.current = 'network discovery';
+    setStep('network discovery');
     // Short wait: the call should ring quickly. Candidates found later are
     // trickled through caller_ice.
     await waitForIceGathering(pc, 2000);
     console.info('[calls] ICE gathering state before sending offer:', pc.iceGatheringState);
 
-    stepRef.current = 'sending call';
+    setStep('sending call');
 
     const signal = await client.entities.CallSignal.create({
       caller_email: currentUser.email,
@@ -119,7 +121,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
     });
     signalIdRef.current = signal.id;
     offerSent = true;
-    stepRef.current = 'waiting for answer';
+    setStep('waiting for answer');
     console.info('[calls] call signal created; ringing');
     setSignalId(signal.id);
 
@@ -201,6 +203,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
           <p className="text-white/70 text-sm">
             {status === 'calling' ? 'Calling...' : status === 'active' ? 'Connected' : status === 'error' ? 'Call failed' : 'Call ended'}
           </p>
+          {status === 'calling' && <p className="text-white/40 text-xs">{step === 'waiting for answer' ? 'Ringing' : step}</p>}
           {error && <p className="text-red-300 text-sm text-center max-w-xs px-4">{error}</p>}
           {!error && notice && <p className="text-amber-200 text-sm text-center max-w-xs px-4">{notice}</p>}
         </div>
