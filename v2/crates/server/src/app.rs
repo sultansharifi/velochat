@@ -1,0 +1,165 @@
+//! Router and hardened middleware stack.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
+use axum::http::{header, HeaderName, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Serialize;
+use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
+use tower_http::timeout::TimeoutLayer;
+use tower_http::trace::TraceLayer;
+
+use crate::client_ip::client_ip;
+use crate::config::Config;
+use crate::error::ApiError;
+use crate::rate_limit::RateLimiter;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Arc<Config>,
+    pub limiter: Arc<RateLimiter>,
+}
+
+impl AppState {
+    pub fn new(config: Config) -> Self {
+        let limiter = RateLimiter::per_minute(config.rate_limit_per_minute);
+        Self {
+            config: Arc::new(config),
+            limiter: Arc::new(limiter),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Health {
+    status: &'static str,
+}
+
+async fn healthz() -> Json<Health> {
+    Json(Health { status: "ok" })
+}
+
+async fn not_found() -> ApiError {
+    ApiError::NotFound
+}
+
+async fn rate_limit(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
+    let Some(peer) = peer else {
+        // Without a peer address we cannot attribute the request: fail closed.
+        return ApiError::Internal.into_response();
+    };
+    let ip = client_ip(peer, req.headers(), &state.config.trusted_proxies);
+    if !state.limiter.check(ip) {
+        return ApiError::RateLimited.into_response();
+    }
+    next.run(req).await
+}
+
+/// Map bare status codes produced by tower layers to the JSON error shape.
+async fn normalize_errors(req: Request, next: Next) -> Response {
+    let res = next.run(req).await;
+    let mapped = match res.status() {
+        StatusCode::PAYLOAD_TOO_LARGE => Some(ApiError::PayloadTooLarge),
+        StatusCode::REQUEST_TIMEOUT => Some(ApiError::Timeout),
+        StatusCode::INTERNAL_SERVER_ERROR
+            if res
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .map(|v| v != "application/json")
+                .unwrap_or(true) =>
+        {
+            Some(ApiError::Internal)
+        }
+        _ => None,
+    };
+    match mapped {
+        Some(e) => {
+            let mut new = e.into_response();
+            if let Some(id) = res.headers().get("x-request-id") {
+                new.headers_mut().insert("x-request-id", id.clone());
+            }
+            new
+        }
+        None => res,
+    }
+}
+
+fn security_headers() -> Vec<(HeaderName, HeaderValue)> {
+    vec![
+        (
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=63072000; includeSubDomains"),
+        ),
+        (
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ),
+        (
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ),
+        (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+        ),
+        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        (
+            HeaderName::from_static("cross-origin-resource-policy"),
+            HeaderValue::from_static("same-origin"),
+        ),
+    ]
+}
+
+pub fn router(state: AppState) -> Router {
+    let x_request_id = HeaderName::from_static("x-request-id");
+    let cfg = state.config.clone();
+
+    let mut app = Router::new()
+        .route("/healthz", get(healthz))
+        .fallback(not_found)
+        .layer(DefaultBodyLimit::max(cfg.max_body_bytes))
+        .layer(tower_http::limit::RequestBodyLimitLayer::new(
+            cfg.max_body_bytes,
+        ))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            cfg.request_timeout,
+        ))
+        .layer(middleware::from_fn_with_state(state.clone(), rate_limit));
+
+    for (name, value) in security_headers() {
+        app = app.layer(SetResponseHeaderLayer::overriding(name, value));
+    }
+
+    app.layer(middleware::from_fn(normalize_errors))
+        .layer(
+            // Log method, path (no query string), status and latency only.
+            // Bodies, headers and query strings are never logged.
+            TraceLayer::new_for_http().make_span_with(|req: &Request<Body>| {
+                let id = req
+                    .headers()
+                    .get("x-request-id")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("-")
+                    .to_owned();
+                tracing::info_span!("request", method = %req.method(), path = %req.uri().path(), request_id = %id)
+            }),
+        )
+        .layer(PropagateRequestIdLayer::new(x_request_id.clone()))
+        .layer(SetRequestIdLayer::new(x_request_id, MakeRequestUuid))
+        .layer(CatchPanicLayer::custom(|_| ApiError::Internal.into_response()))
+        .with_state(state)
+}
