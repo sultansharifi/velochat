@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { X, Plus } from 'lucide-react';
 import { client } from '@/api/client';
+import { MediaImg, MediaVideo } from '@/lib/media';
 
 const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
 function getColor(name) {
@@ -84,7 +85,7 @@ function StoryViewer({ groups, startGroupIndex, currentUser, onClose }) {
       <div className="absolute top-4 left-0 right-0 z-10 flex items-center justify-between px-4 pt-6">
         <div className="flex items-center gap-2">
           <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold ${getColor(group.name)}`}>
-            {group.photo ? <img src={group.photo} className="w-full h-full rounded-full object-cover" alt="" /> : getInitials(group.name)}
+            {group.photo ? <MediaImg value={group.photo} className="w-full h-full rounded-full object-cover" alt="" /> : getInitials(group.name)}
           </div>
           <div>
             <p className="text-white text-sm font-semibold drop-shadow">{group.name}</p>
@@ -101,18 +102,18 @@ function StoryViewer({ groups, startGroupIndex, currentUser, onClose }) {
       {/* Media */}
       <div className="flex-1 flex items-center justify-center">
         {isVideo ? (
-          <video
+          <MediaVideo
             key={story.file_url}
-            src={story.file_url}
+            value={story.file_url}
             autoPlay
             playsInline
             muted={false}
             className="max-w-full max-h-full object-contain"
           />
         ) : (
-          <img
+          <MediaImg
             key={story.file_url}
-            src={story.file_url}
+            value={story.file_url}
             alt=""
             className="max-w-full max-h-full object-contain"
             draggable={false}
@@ -217,7 +218,7 @@ export default function StoriesBar({ currentUser }) {
             >
               <div className={`w-14 h-14 rounded-full border-2 ${myStories ? 'border-primary' : 'border-dashed border-muted-foreground'} flex items-center justify-center overflow-hidden`}>
                 {currentUser?.profile_photo ? (
-                  <img src={currentUser.profile_photo} alt="" className="w-full h-full object-cover" />
+                  <MediaImg value={currentUser.profile_photo} alt="" className="w-full h-full object-cover" />
                 ) : (
                   <div className={`w-full h-full flex items-center justify-center text-white font-bold ${getColor(currentUser?.display_name || currentUser?.full_name || '')}`}>
                     {getInitials(currentUser?.display_name || currentUser?.full_name || '')}
@@ -249,7 +250,7 @@ export default function StoriesBar({ currentUser }) {
                     <div className={`w-14 h-14 rounded-full p-0.5 ${unseen ? 'bg-gradient-to-tr from-primary to-blue-400' : 'bg-muted'}`}>
                       <div className="w-full h-full rounded-full border-2 border-card overflow-hidden">
                         {group.photo ? (
-                          <img src={group.photo} alt="" className="w-full h-full object-cover" />
+                          <MediaImg value={group.photo} alt="" className="w-full h-full object-cover" />
                         ) : (
                           <div className={`w-full h-full flex items-center justify-center text-white font-bold text-sm ${getColor(group.name)}`}>
                             {getInitials(group.name)}

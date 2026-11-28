@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { CheckCheck, Mic } from 'lucide-react';
+import { MediaImg, MediaVideo, MediaAudio } from '@/lib/media';
 
 export default function MessageBubble({ message, isOwn }) {
   const [fullscreen, setFullscreen] = useState(false);
@@ -20,7 +21,7 @@ export default function MessageBubble({ message, isOwn }) {
           className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center"
           onClick={() => setFullscreen(false)}
         >
-          <img src={message.file_url} alt="" className="max-w-full max-h-full object-contain" />
+          <MediaImg value={message.file_url} alt="" className="max-w-full max-h-full object-contain" />
         </div>
       )}
       <div className={`flex ${isOwn ? 'justify-end' : 'justify-start'} mb-0.5 px-1`}>
@@ -32,8 +33,8 @@ export default function MessageBubble({ message, isOwn }) {
           }`}
         >
           {message.message_type === 'image' && message.file_url && (
-            <img
-              src={message.file_url}
+            <MediaImg
+              value={message.file_url}
               alt="Shared image"
               className="block max-w-full cursor-pointer hover:opacity-90 transition-opacity"
               style={{ maxHeight: '280px', objectFit: 'cover', width: '100%' }}
@@ -41,8 +42,8 @@ export default function MessageBubble({ message, isOwn }) {
             />
           )}
           {message.message_type === 'video' && message.file_url && (
-            <video
-              src={message.file_url}
+            <MediaVideo
+              value={message.file_url}
               controls
               className="block max-w-full"
               style={{ maxHeight: '280px' }}
@@ -51,7 +52,7 @@ export default function MessageBubble({ message, isOwn }) {
           {message.message_type === 'audio' && message.file_url && (
             <div className="flex items-center gap-2 px-3 pt-2">
               <Mic className="w-4 h-4 text-primary flex-shrink-0" />
-              <audio src={message.file_url} controls className="h-7" style={{ maxWidth: '180px' }} />
+              <MediaAudio value={message.file_url} controls className="h-7" style={{ maxWidth: '180px' }} />
             </div>
           )}
           <div className="px-3 pt-1.5 pb-1.5">

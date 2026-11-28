@@ -10,6 +10,7 @@ import {
   Bookmark, Phone, Monitor, FolderOpen, Bell, Shield,
   Database, Palette, Zap, Globe, ChevronRight, LogOut, Camera, Loader2
 } from 'lucide-react';
+import { MediaImg } from '@/lib/media';
 
 export default function SettingsTab({ currentUser }) {
   const navigate = useNavigate();
@@ -81,7 +82,7 @@ export default function SettingsTab({ currentUser }) {
             {photoLoading ? (
               <div className="w-full h-full flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-primary" /></div>
             ) : photo ? (
-              <img src={photo} alt="" className="w-full h-full object-cover" />
+              <MediaImg value={photo} alt="" className="w-full h-full object-cover" />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-2xl font-bold text-white bg-primary">
                 {name[0]?.toUpperCase()}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, Camera, Loader2, Plus, Trash2 } from 'lucide-react';
 import { client } from '@/api/client';
+import { MediaImg } from '@/lib/media';
 
 export default function NewGroupDialog({ open, onClose, currentUser, onCreated }) {
   const [groupName, setGroupName] = useState('');
@@ -82,7 +83,7 @@ export default function NewGroupDialog({ open, onClose, currentUser, onCreated }
                 {photoLoading ? (
                   <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
                 ) : groupPhoto ? (
-                  <img src={groupPhoto} alt="Group" className="w-full h-full object-cover" />
+                  <MediaImg value={groupPhoto} alt="Group" className="w-full h-full object-cover" />
                 ) : (
                   <Camera className="w-6 h-6 text-muted-foreground" />
                 )}

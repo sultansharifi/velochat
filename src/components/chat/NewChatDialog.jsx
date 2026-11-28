@@ -40,9 +40,9 @@ export default function NewChatDialog({ open, onClose, currentUser, onCreated })
     // Look up user by email
     let targetName = targetEmail;
     try {
-      const users = await client.entities.User.filter({ email: targetEmail });
-      if (users.length > 0) {
-        targetName = users[0].display_name || users[0].full_name || targetEmail;
+      const found = await client.users.findByEmail(targetEmail);
+      if (found) {
+        targetName = found.display_name || found.full_name || targetEmail;
       }
     } catch (_) {}
 

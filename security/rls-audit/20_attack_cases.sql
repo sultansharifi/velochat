@@ -2,6 +2,7 @@
 -- issued claims for a synthetic user, inside a transaction that is rolled back.
 -- A row tagged RESULT shows what the attacker achieved.
 \set QUIET on
+\set ON_ERROR_STOP off
 \pset tuples_only on
 \pset format unaligned
 
@@ -66,8 +67,8 @@ rollback;
 begin;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
-insert into public.conversations (participant_emails, is_group, group_name)
-  values (array['mallory@example.test','carol@example.test','bob@example.test'], true, 'Free crypto');
+insert into public.conversations (participant_emails, participant_names, is_group, group_name, group_admin_email)
+  values (array['mallory@example.test','carol@example.test','bob@example.test'], array['M','C','B'], true, 'Free crypto', 'mallory@example.test');
 reset role;
 select 'RESULT C07 spam_groups=' || count(*) from public.conversations where group_name = 'Free crypto';
 rollback;
@@ -89,6 +90,35 @@ insert into storage.objects (bucket_id, name, owner_id) values
   ('uploads', '00000000-0000-0000-0000-00000000000a/1700000000-passport_scan.jpg', '00000000-0000-0000-0000-00000000000a');
 set local role anon;
 select 'RESULT C09 anon_sees=' || name from storage.objects;
+rollback;
+
+\echo '--- C10 signed-in stranger (no shared chat) lists another user''s uploads'
+begin;
+reset role;
+insert into storage.objects (bucket_id, name, owner_id) values
+  ('uploads', '00000000-0000-0000-0000-00000000000a/1700000000-passport_scan.jpg', '00000000-0000-0000-0000-00000000000a');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","email":"carol@example.test"}';
+select 'RESULT C10 stranger_sees=' || count(*) from storage.objects;
+rollback;
+
+\echo '--- C11 message pointing at an external tracking URL'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
+insert into public.messages (conversation_id, sender_email, content, message_type, file_url)
+  values ('11111111-1111-1111-1111-111111111111', 'mallory@example.test', '', 'image', 'https://tracker.example/pixel.png');
+reset role;
+select 'RESULT C11 tracking_msgs=' || count(*) from public.messages where file_url like 'https://tracker%';
+rollback;
+
+\echo '--- C12 brute-force the app password (5 wrong guesses, then the right one)'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+select public.set_app_password('correct-horse');
+select public.verify_app_password('guess' || g) from generate_series(1,5) g;
+select 'RESULT C12 sixth_try_with_correct_pw=' || public.verify_app_password('correct-horse');
 rollback;
 
 \echo '--- N01 (control) non-member reads a 1:1 conversation message'
