@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
 import { ICE_SERVERS } from '@/lib/iceServers';
+import { getCallMedia, attachRemoteStream, CONNECTION_FAILED_MESSAGE } from '@/lib/callMedia';
 
 
 function getColor(name) {
@@ -16,7 +17,8 @@ function getInitials(name) {
 }
 
 export default function IncomingCallModal({ signal, onClose }) {
-  const [phase, setPhase] = useState('ringing'); // ringing | connecting | active
+  const [phase, setPhase] = useState('ringing'); // ringing | connecting | active | failed
+  const [error, setError] = useState('');
   const [muted, setMuted] = useState(false);
   const [videoOff, setVideoOff] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -27,6 +29,7 @@ export default function IncomingCallModal({ signal, onClose }) {
   const unsubRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const localVideoRef = useRef(null);
+  const remoteStreamRef = useRef(null);
 
   useEffect(() => {
     // Watch for caller hanging up during ringing
@@ -46,18 +49,34 @@ export default function IncomingCallModal({ signal, onClose }) {
     return () => clearInterval(t);
   }, [phase]);
 
+  // Re-attach streams whenever the call screen re-renders.
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+    attachRemoteStream(remoteVideoRef.current, remoteStreamRef.current);
+  });
+
   const doCleanup = () => {
     unsubRef.current?.();
     localStreamRef.current?.getTracks().forEach(t => t.stop());
     pcRef.current?.close();
   };
 
+  const applyCallerIce = async (pc, iceJson) => {
+    if (!iceJson || !pc.remoteDescription) return;
+    for (const c of JSON.parse(iceJson)) {
+      const key = JSON.stringify(c);
+      if (!appliedRef.current.has(key)) {
+        appliedRef.current.add(key);
+        try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch { /* ignore malformed candidate */ }
+      }
+    }
+  };
+
   const handleAccept = async () => {
+    setError('');
     setPhase('connecting');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true, video: signal.call_type === 'video'
-      });
+      const stream = await getCallMedia(signal.call_type);
       localStreamRef.current = stream;
       if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
@@ -66,30 +85,37 @@ export default function IncomingCallModal({ signal, onClose }) {
       stream.getTracks().forEach(t => pc.addTrack(t, stream));
 
       pc.ontrack = (e) => {
-        if (remoteVideoRef.current) remoteVideoRef.current.srcObject = e.streams[0];
+        remoteStreamRef.current = e.streams[0];
+        attachRemoteStream(remoteVideoRef.current, e.streams[0]);
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') setPhase('active');
+        if (pc.connectionState === 'failed') {
+          setError(CONNECTION_FAILED_MESSAGE);
+          client.entities.CallSignal.update(signal.id, { status: 'ended' }).catch(() => {});
+          doCleanup();
+          setPhase('failed');
+        }
       };
 
-      await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(signal.offer_sdp)));
-
-      // Apply already-collected caller ICE candidates
-      for (const c of JSON.parse(signal.caller_ice || '[]')) {
-        const key = JSON.stringify(c);
-        if (!appliedRef.current.has(key)) {
-          appliedRef.current.add(key);
-          try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
+      // Register before creating the answer so no candidate is missed.
+      const calleeCandidates = [];
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          calleeCandidates.push(e.candidate.toJSON());
+          client.entities.CallSignal.update(signal.id, { callee_ice: JSON.stringify(calleeCandidates) }).catch(() => {});
         }
-      }
+      };
+
+      // Read the latest row: the caller may have trickled more candidates since it rang.
+      const fresh = await client.entities.CallSignal.get(signal.id).catch(() => signal);
+      if (fresh.status === 'ended' || fresh.status === 'rejected') { doCleanup(); onClose(); return; }
+
+      await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(fresh.offer_sdp)));
+      await applyCallerIce(pc, fresh.caller_ice);
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
-
-      const calleeCandidates = [];
-      pc.onicecandidate = async (e) => {
-        if (e.candidate) {
-          calleeCandidates.push(e.candidate.toJSON());
-          await client.entities.CallSignal.update(signal.id, { callee_ice: JSON.stringify(calleeCandidates) });
-        }
-      };
 
       await client.entities.CallSignal.update(signal.id, {
         answer_sdp: JSON.stringify(pc.localDescription),
@@ -102,21 +128,13 @@ export default function IncomingCallModal({ signal, onClose }) {
         if (event.id !== signal.id) return;
         const d = event.data;
         if (d?.status === 'ended') { doCleanup(); onClose(); return; }
-        if (d?.caller_ice && pc.remoteDescription) {
-          for (const c of JSON.parse(d.caller_ice)) {
-            const key = JSON.stringify(c);
-            if (!appliedRef.current.has(key)) {
-              appliedRef.current.add(key);
-              try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {}
-            }
-          }
-        }
+        await applyCallerIce(pc, d?.caller_ice);
       });
       unsubRef.current = newUnsub;
-      setPhase('active');
-
     } catch (err) {
-      setPhase('ringing');
+      doCleanup();
+      setError(err?.message || 'The call could not be answered.');
+      setPhase('failed');
     }
   };
 
@@ -168,6 +186,19 @@ export default function IncomingCallModal({ signal, onClose }) {
             <span className="text-white/60 text-sm">Accept</span>
           </div>
         </div>
+      </div>,
+      document.body
+    );
+  }
+
+  if (phase === 'failed') {
+    return createPortal(
+      <div className="fixed inset-0 z-50 bg-slate-900/95 flex flex-col items-center justify-center gap-6 px-6 text-center">
+        <h2 className="text-white text-2xl font-semibold">{callerName}</h2>
+        <p className="text-red-300 text-sm max-w-xs">{error}</p>
+        <button onClick={() => { doCleanup(); onClose(); }} className="px-6 py-3 rounded-full bg-white/20 text-white">
+          Close
+        </button>
       </div>,
       document.body
     );
