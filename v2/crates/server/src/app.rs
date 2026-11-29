@@ -24,6 +24,7 @@ use crate::delivery::DeliveryStore;
 use crate::error::ApiError;
 use crate::keys::KeyStore;
 use crate::rate_limit::RateLimiter;
+use crate::sender_cert::SenderCertIssuer;
 use crate::sessions::{SessionStore, StoreError};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
@@ -37,6 +38,8 @@ pub struct AppState {
     pub keys: Option<KeyStore>,
     /// Message delivery pool (`delivery_svc`). `None` without a database.
     pub delivery: Option<DeliveryStore>,
+    /// `None` without sealed-sender keys: the certificate route answers 503.
+    pub sender_certs: Option<Arc<SenderCertIssuer>>,
     /// `None` when no relying party is configured: passkey routes answer 503.
     pub webauthn: Option<Arc<Webauthn>>,
 }
@@ -82,12 +85,18 @@ impl AppState {
                 .map_err(|_| tracing::error!("cannot build WebAuthn relying party"))
                 .ok()
         });
+        let sender_certs = config
+            .sender_cert
+            .as_ref()
+            .and_then(SenderCertIssuer::from_config)
+            .map(Arc::new);
         Self {
             config: Arc::new(config),
             limiter: Arc::new(limiter),
             sessions,
             keys: None,
             delivery: None,
+            sender_certs,
             webauthn,
         }
     }

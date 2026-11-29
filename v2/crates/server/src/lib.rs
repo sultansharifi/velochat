@@ -20,6 +20,7 @@ pub mod passkey_api;
 pub mod passkeys;
 pub mod pop;
 pub mod rate_limit;
+pub mod sender_cert;
 pub mod session_api;
 pub mod sessions;
 pub mod tokens;

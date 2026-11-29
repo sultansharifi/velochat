@@ -55,23 +55,27 @@ cargo deny --locked check
    with that reason. Production must not ship with it. Options:
    * an OpenMLS release on `elliptic-curve` 0.14 (0.10 is in RC), or
    * a provider without NIST curves.
+   The same provider also pins `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620,
+   AVX-512 backend only, which on 4.x needs nightly); also ignored in the
+   spike only. The server and libsignal use the fixed 5.1.0.
    `openmls_libcrux_crypto` 0.4 currently fails to build next to libsignal
    because of a `libcrux-ml-kem` feature/`rand` version clash.
 3. **libsignal needs a small device number.** `ProtocolAddress` takes a
-   device id in 1..=127, while the server names devices by UUID. The server
-   must assign each device a per-account number when it is linked, and the
-   bundle and envelope APIs must carry it. The s03 test maps them by hand.
-4. **Without sealed sender the recipient cannot tell who wrote.** The server
-   stores no sender (s03 checks this), so the sender must travel inside the
-   ciphertext. The next step is libsignal sealed sender: the server issues
-   short-lived sender certificates and the recipient verifies them.
+   device id in 1..=127, while the server names devices by UUID. Migration
+   0007 assigns a per-account number and bundles return it (s05).
+4. **Sealed sender is required, not optional.** An unsealed first message
+   carries the sender's identity key in clear (s05 shows it). With sealed
+   sender the stored envelope holds neither the sender's account nor key;
+   the recipient learns both only after decrypting and checking the server
+   certificate against the trust root (s05).
 5. **`openmls_basic_credential` is not needed.** It also pulls in p256/p384.
    The spike uses a 20-line Ed25519 signer on `ed25519-dalek` instead.
 
 ## Not covered yet (Phase 2 work)
 
-* Sealed sender and server-issued sender certificates.
-* Per-account device numbers for libsignal addresses.
+* Unidentified delivery: sends are still authenticated, so the server sees
+  who sends at request time (it does not store it). Signal's delivery
+  tokens would remove that.
 * Persistent encrypted client-side stores.
 * Prekey replenishment on the server.
 * The Flutter/FFI boundary.
