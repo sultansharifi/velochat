@@ -4,12 +4,15 @@
 //! `docs/security/SYSTEM_ARCHITECTURE.md`. It currently provides only the
 //! hardened request pipeline (limits, timeouts, rate limiting, security
 //! headers, request IDs, content-free logging), passkey (WebAuthn) sign-up
-//! and sign-in with per-device registration, and rotating sessions.
-//! No messaging or end-to-end cryptography is implemented here yet.
+//! and sign-in with per-device registration, rotating sessions, the
+//! libsignal prekey directory and store-and-forward delivery of opaque
+//! end-to-end encrypted envelopes. Encryption happens only on clients.
 
 pub mod app;
 pub mod client_ip;
 pub mod config;
+pub mod delivery;
+pub mod delivery_api;
 pub mod error;
 pub mod keys;
 pub mod keys_api;

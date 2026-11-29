@@ -21,6 +21,7 @@ pub enum ApiError {
     Unauthorized,
     Conflict,
     DuplicateKeyId,
+    QueueFull,
     Unavailable,
 }
 
@@ -36,6 +37,7 @@ impl ApiError {
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
             ApiError::Conflict => StatusCode::CONFLICT,
             ApiError::DuplicateKeyId => StatusCode::CONFLICT,
+            ApiError::QueueFull => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -51,6 +53,7 @@ impl ApiError {
             ApiError::Unauthorized => "invalid_token",
             ApiError::Conflict => "username_taken",
             ApiError::DuplicateKeyId => "duplicate_key_id",
+            ApiError::QueueFull => "recipient_queue_full",
             ApiError::Unavailable => "unavailable",
         }
     }

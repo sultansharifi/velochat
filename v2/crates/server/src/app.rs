@@ -20,6 +20,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::client_ip::client_ip;
 use crate::config::Config;
+use crate::delivery::DeliveryStore;
 use crate::error::ApiError;
 use crate::keys::KeyStore;
 use crate::rate_limit::RateLimiter;
@@ -34,6 +35,8 @@ pub struct AppState {
     pub sessions: Option<SessionStore>,
     /// Prekey directory pool (`keys_svc`). `None` without a database.
     pub keys: Option<KeyStore>,
+    /// Message delivery pool (`delivery_svc`). `None` without a database.
+    pub delivery: Option<DeliveryStore>,
     /// `None` when no relying party is configured: passkey routes answer 503.
     pub webauthn: Option<Arc<Webauthn>>,
 }
@@ -55,8 +58,16 @@ impl AppState {
             )?),
             None => None,
         };
+        let delivery = match &config.database_url {
+            Some(url) => Some(DeliveryStore::connect_lazy(
+                url.expose(),
+                config.delivery_db_role.clone(),
+            )?),
+            None => None,
+        };
         let mut state = Self::with_sessions(config, sessions);
         state.keys = keys;
+        state.delivery = delivery;
         Ok(state)
     }
 
@@ -76,6 +87,7 @@ impl AppState {
             limiter: Arc::new(limiter),
             sessions,
             keys: None,
+            delivery: None,
             webauthn,
         }
     }
@@ -176,7 +188,7 @@ fn cors(origins: &[url::Url]) -> CorsLayer {
         .collect();
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(list))
-        .allow_methods([Method::GET, Method::POST])
+        .allow_methods([Method::GET, Method::POST, Method::PUT])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
         .expose_headers([HeaderName::from_static("x-request-id")])
         .max_age(std::time::Duration::from_secs(600))
@@ -191,6 +203,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::session_api::routes())
         .merge(crate::passkey_api::routes())
         .merge(crate::keys_api::routes())
+        .merge(crate::delivery_api::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(cfg.max_body_bytes))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(

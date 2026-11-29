@@ -37,6 +37,11 @@ async fn main() {
             "VELOCHAT_KEYS_DB_ROLE not set: prekey pool runs with the login role's privileges"
         );
     }
+    if state.config.db_role.is_some() && state.config.delivery_db_role.is_none() {
+        tracing::warn!(
+            "VELOCHAT_DELIVERY_DB_ROLE not set: delivery pool runs with the login role's privileges"
+        );
+    }
     if state.webauthn.is_none() {
         tracing::warn!(
             "VELOCHAT_RP_ID/VELOCHAT_RP_ORIGIN not set: passkey endpoints will answer 503"
