@@ -91,3 +91,10 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | `tests/e2e/run.sh` (adds E18 allowed origin calls the API cross-origin with a bearer token, E19 another site cannot read responses) | **19 passed** |
 | `caddy validate` of `deploy/Caddyfile` | runs in CI (`edge` job, caddy 2.11.9) |
 
+## v2 — E2EE library spike (libsignal + OpenMLS), 2026-11-29
+| Check | Result |
+|---|---|
+| `cargo test --locked` in `v2/spikes/e2ee`: libsignal 1:1 (t01–t10: PQXDH, ratchet, out-of-order, replay, tamper, third party, identity-key swap refused, forged prekey signature refused, safety numbers, one-time prekey single use) | **10 passed** |
+| same: OpenMLS groups (g01–g08: ciphertext-only relay incl. hidden sender, removed member locked out even with stale keys, no history for new members, tamper, outsider, replay, key update) | **8 passed** |
+| `cargo deny --locked check` (spike policy) | ok, with RUSTSEC-2026-0387 (crypto-bigint 0.5.5 via p256 in openmls_rust_crypto) ignored for the spike only; listed as a production blocker in `v2/spikes/e2ee/README.md` |
+

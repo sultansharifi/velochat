@@ -1,0 +1,7 @@
+# gitleaks config: default rules plus one narrow allow-list.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Cargo.lock holds only crate names, versions and public checksums (e.g. the crate 'libcrux-secrets' tripped generic-api-key)"
+paths = ['''(^|/)Cargo\.lock$''']
