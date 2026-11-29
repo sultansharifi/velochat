@@ -36,7 +36,8 @@ jobs:
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
       - name: Scan full history
-        run: "$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose --exit-code 1 .
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose --exit-code 1 .
 
   # Static analysis (SAST) of the web app, the Rust server and the workflows.
   codeql:
