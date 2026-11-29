@@ -131,3 +131,11 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | `cargo test` server (unit + HTTP) / DB-backed | **27 + 13 / 7 passed** |
 | `v2/spikes/e2ee` `cargo test -- --include-ignored`: s06 Bob publishes an access key; Alice sends a sealed message to both devices with no Authorization header; no key, wrong key, unknown account (identical response) and a bearer token next to the key are refused and store nothing; both devices learn the sender only after decrypting; rotating the key cuts off the old one | **24 passed** |
 | Not yet covered | access key derived from a zkgroup profile key, profile key exchange, IP-level metadata |
+
+## v2 — Phase 2 MLS KeyPackage directory, 2026-11-30
+| Check | Result |
+|---|---|
+| `db/tests/run.sh` (adds M01–M08 upload rules: vouched key first, signature required with key, revoked device refused, size and count bounds; C01–C09 claim: one per active device in device-number order, one-time before last-resort, never handed out twice, new signature key drops old KeyPackages, deleted account empty, runs as keys_svc; X01–X02 isolation) | **191 passed** |
+| `cargo test` server (unit + HTTP) / DB-backed | **27 + 13 / 7 passed** |
+| `v2/spikes/e2ee` `cargo test --test server_groups -- --ignored`: m01 Alice claims and verifies KeyPackages for Bob and Carol's two devices from the server, creates an OpenMLS group, sends Welcome and messages as envelopes; all four leaves decrypt, the database holds no plaintext or sender id; a server-swapped KeyPackage, a swapped MLS key, a swapped key with its signature, and a renamed device are each detected by the client; removing both Carol devices locks them out. m02 auth and validation | **2 passed** (26 spike tests in total) |
+| Not yet covered | group fan-out endpoint and commit ordering; the OpenMLS crypto provider advisories (production blocker) |

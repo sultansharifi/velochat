@@ -45,6 +45,17 @@ pub struct DeviceBundle {
     pub one_time_prekey: Option<OneTimeKey>,
 }
 
+/// One device's MLS KeyPackage with the data that vouches for it.
+pub struct MlsMember {
+    pub device_id: Uuid,
+    pub device_number: i16,
+    pub identity_key: Vec<u8>,
+    /// Ed25519 MLS signature public key, signed by `identity_key`.
+    pub signature_key: Vec<u8>,
+    pub signature: Vec<u8>,
+    pub key_package: Vec<u8>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum UploadError {
     #[error("device is not active")]
@@ -168,6 +179,63 @@ impl KeyStore {
         row.map(|r| Ok((r.try_get(0)?, r.try_get(1)?, r.try_get(2)?)))
             .transpose()
             .map_err(|e: sqlx::Error| StoreError::from(e))
+    }
+    /// MLS: set the vouched signature key and/or add KeyPackages.
+    pub async fn upload_mls(
+        &self,
+        device: Uuid,
+        identity: Option<(&[u8], &[u8])>,
+        last_resort: Option<&[u8]>,
+        key_packages: &[Vec<u8>],
+    ) -> Result<(), UploadError> {
+        let res = sqlx::query("select keys.upload_mls($1, $2, $3, $4, $5)")
+            .bind(device)
+            .bind(identity.map(|i| i.0))
+            .bind(identity.map(|i| i.1))
+            .bind(last_resort)
+            .bind(key_packages)
+            .execute(&self.pool)
+            .await;
+        match res {
+            Ok(_) => Ok(()),
+            Err(sqlx::Error::Database(e)) => match e.code().as_deref() {
+                Some("28000") => Err(UploadError::DeviceInactive),
+                Some("23514") | Some("22023") | Some("54000") => Err(UploadError::Invalid),
+                _ => Err(StoreError::from(sqlx::Error::Database(e)).into()),
+            },
+            Err(e) => Err(StoreError::from(e).into()),
+        }
+    }
+
+    pub async fn key_package_count(&self, device: Uuid) -> Result<i64, StoreError> {
+        let row = sqlx::query("select keys.key_package_count($1)")
+            .bind(device)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.try_get(0)?)
+    }
+
+    pub async fn claim_key_packages(&self, account: Uuid) -> Result<Vec<MlsMember>, StoreError> {
+        let rows = sqlx::query(
+            "select device_id, device_number, identity_key, signature_key, signature, key_package \
+             from keys.claim_key_packages($1)",
+        )
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(MlsMember {
+                    device_id: r.try_get(0)?,
+                    device_number: r.try_get(1)?,
+                    identity_key: r.try_get(2)?,
+                    signature_key: r.try_get(3)?,
+                    signature: r.try_get(4)?,
+                    key_package: r.try_get(5)?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(StoreError::from)
     }
 }
 
