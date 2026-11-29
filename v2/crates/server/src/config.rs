@@ -48,6 +48,8 @@ pub struct Config {
     pub database_url: Option<Secret>,
     /// Role to `SET ROLE` to after connecting (least privilege), e.g. `auth_svc`.
     pub db_role: Option<String>,
+    /// Role for the prekey directory pool (least privilege), e.g. `keys_svc`.
+    pub keys_db_role: Option<String>,
     /// WebAuthn relying party. Without it, passkey endpoints answer 503.
     pub webauthn: Option<WebauthnConfig>,
     /// Exact web origins allowed to call the API from a browser (CORS).
@@ -73,6 +75,7 @@ impl Default for Config {
             trusted_proxies: Vec::new(),
             database_url: None,
             db_role: None,
+            keys_db_role: None,
             webauthn: None,
             allowed_origins: Vec::new(),
         }
@@ -128,18 +131,10 @@ impl Config {
             cfg.database_url = Some(Secret::new(v));
         }
         if let Some(v) = get("VELOCHAT_DB_ROLE") {
-            let ok = !v.is_empty()
-                && v.len() <= 63
-                && v.starts_with(|c: char| c.is_ascii_lowercase())
-                && v.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-            if !ok {
-                return Err(ConfigError::Invalid {
-                    name: "VELOCHAT_DB_ROLE",
-                    reason: "expected a lower-case role name".into(),
-                });
-            }
-            cfg.db_role = Some(v);
+            cfg.db_role = Some(parse_role("VELOCHAT_DB_ROLE", v)?);
+        }
+        if let Some(v) = get("VELOCHAT_KEYS_DB_ROLE") {
+            cfg.keys_db_role = Some(parse_role("VELOCHAT_KEYS_DB_ROLE", v)?);
         }
         match (get("VELOCHAT_RP_ID"), get("VELOCHAT_RP_ORIGIN")) {
             (None, None) => {}
@@ -165,6 +160,21 @@ impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
     }
+}
+
+fn parse_role(name: &'static str, v: String) -> Result<String, ConfigError> {
+    let ok = !v.is_empty()
+        && v.len() <= 63
+        && v.starts_with(|c: char| c.is_ascii_lowercase())
+        && v.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !ok {
+        return Err(ConfigError::Invalid {
+            name,
+            reason: "expected a lower-case role name".into(),
+        });
+    }
+    Ok(v)
 }
 
 /// A web origin: https (http only for localhost), no path, query, fragment

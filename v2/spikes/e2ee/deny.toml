@@ -36,6 +36,8 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# The in-repo server crate is a path dev-dependency (publish = false).
+allow-wildcard-paths = true
 # OpenSSL is not used; rustls/ring or libsignal's own crypto will be.
 deny = [{ name = "openssl" }, { name = "openssl-sys" }]
 

@@ -78,7 +78,10 @@ fn bearer(headers: &HeaderMap) -> Option<TokenHash> {
     tokens::hash_presented(token)
 }
 
-async fn principal(state: &AppState, headers: &HeaderMap) -> Result<Principal, ApiError> {
+pub(crate) async fn principal(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Principal, ApiError> {
     let store = store(state)?;
     let hash = bearer(headers).ok_or(ApiError::Unauthorized)?;
     store

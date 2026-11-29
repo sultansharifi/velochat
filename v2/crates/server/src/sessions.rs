@@ -47,6 +47,26 @@ pub enum StoreError {
     Unexpected,
 }
 
+/// A lazily connecting pool. If `role` is set, every connection runs
+/// `SET ROLE` so it holds only that role's privileges.
+pub(crate) fn connect_pool(url: &str, role: Option<String>) -> Result<PgPool, StoreError> {
+    let opts: PgConnectOptions = url.parse()?;
+    Ok(PgPoolOptions::new()
+        .max_connections(10)
+        .acquire_timeout(Duration::from_secs(5))
+        .after_connect(move |conn, _| {
+            let role = role.clone();
+            Box::pin(async move {
+                if let Some(r) = role {
+                    // `r` is validated as [a-z][a-z0-9_]* in Config.
+                    conn.execute(format!("set role \"{r}\"").as_str()).await?;
+                }
+                Ok(())
+            })
+        })
+        .connect_lazy_with(opts))
+}
+
 #[derive(Clone)]
 pub struct SessionStore {
     pool: PgPool,
@@ -56,22 +76,9 @@ impl SessionStore {
     /// Connect lazily. If `role` is set, every connection runs `SET ROLE`
     /// so the service holds only that role's privileges.
     pub fn connect_lazy(url: &str, role: Option<String>) -> Result<Self, StoreError> {
-        let opts: PgConnectOptions = url.parse()?;
-        let pool = PgPoolOptions::new()
-            .max_connections(10)
-            .acquire_timeout(Duration::from_secs(5))
-            .after_connect(move |conn, _| {
-                let role = role.clone();
-                Box::pin(async move {
-                    if let Some(r) = role {
-                        // `r` is validated as [a-z][a-z0-9_]* in Config.
-                        conn.execute(format!("set role \"{r}\"").as_str()).await?;
-                    }
-                    Ok(())
-                })
-            })
-            .connect_lazy_with(opts);
-        Ok(Self { pool })
+        Ok(Self {
+            pool: connect_pool(url, role)?,
+        })
     }
 
     pub fn from_pool(pool: PgPool) -> Self {

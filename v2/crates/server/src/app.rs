@@ -21,6 +21,7 @@ use tower_http::trace::TraceLayer;
 use crate::client_ip::client_ip;
 use crate::config::Config;
 use crate::error::ApiError;
+use crate::keys::KeyStore;
 use crate::rate_limit::RateLimiter;
 use crate::sessions::{SessionStore, StoreError};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
@@ -31,6 +32,8 @@ pub struct AppState {
     pub limiter: Arc<RateLimiter>,
     /// `None` when no database is configured: session routes answer 503.
     pub sessions: Option<SessionStore>,
+    /// Prekey directory pool (`keys_svc`). `None` without a database.
+    pub keys: Option<KeyStore>,
     /// `None` when no relying party is configured: passkey routes answer 503.
     pub webauthn: Option<Arc<Webauthn>>,
 }
@@ -45,7 +48,16 @@ impl AppState {
             )?),
             None => None,
         };
-        Ok(Self::with_sessions(config, sessions))
+        let keys = match &config.database_url {
+            Some(url) => Some(KeyStore::connect_lazy(
+                url.expose(),
+                config.keys_db_role.clone(),
+            )?),
+            None => None,
+        };
+        let mut state = Self::with_sessions(config, sessions);
+        state.keys = keys;
+        Ok(state)
     }
 
     pub fn with_sessions(config: Config, sessions: Option<SessionStore>) -> Self {
@@ -63,6 +75,7 @@ impl AppState {
             config: Arc::new(config),
             limiter: Arc::new(limiter),
             sessions,
+            keys: None,
             webauthn,
         }
     }
@@ -177,6 +190,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .merge(crate::session_api::routes())
         .merge(crate::passkey_api::routes())
+        .merge(crate::keys_api::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(cfg.max_body_bytes))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(

@@ -98,3 +98,11 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | same: OpenMLS groups (g01–g08: ciphertext-only relay incl. hidden sender, removed member locked out even with stale keys, no history for new members, tamper, outsider, replay, key update) | **8 passed** |
 | `cargo deny --locked check` (spike policy) | ok, with RUSTSEC-2026-0387 (crypto-bigint 0.5.5 via p256 in openmls_rust_crypto) ignored for the spike only; listed as a production blocker in `v2/spikes/e2ee/README.md` |
 
+## v2 — Phase 2 prekey directory, 2026-11-29
+| Check | Result |
+|---|---|
+| `db/tests/run.sh` (adds U01–U08 upload rules, F01–F11 bundle fetch incl. one-time key claiming, revoked/deleted skipped, last-resort fallback, X01–X05 isolation) | **117 passed** |
+| Bug found and fixed | `keys.claim_one_time_prekey` (migration 0001) could not run as `keys_svc`: its `FOR UPDATE` row lock needs UPDATE privilege, and the 0001 test ran it as the owner. 0005 grants `update (key_id)`; F11 is the regression test |
+| `cargo test` server (unit + HTTP) / DB-backed | **26 + 13 / 7 passed** |
+| `v2/spikes/e2ee` `cargo test -- --ignored`: Bob uploads real libsignal prekeys over HTTP, Alice fetches his bundle and opens a PQXDH session, Bob decrypts; a server-swapped signed prekey is refused by the client; auth required, duplicate ids 409, limits and bad sizes 400 | **2 passed** (plus the 18 spike tests) |
+
