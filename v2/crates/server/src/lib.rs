@@ -11,6 +11,8 @@ pub mod app;
 pub mod client_ip;
 pub mod config;
 pub mod error;
+pub mod keys;
+pub mod keys_api;
 pub mod passkey_api;
 pub mod passkeys;
 pub mod pop;

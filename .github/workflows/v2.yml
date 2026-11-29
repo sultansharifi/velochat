@@ -105,6 +105,15 @@ jobs:
   e2ee-spike:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: v2/spikes/e2ee
@@ -119,6 +128,10 @@ jobs:
           rustup default stable
       - name: libsignal (1:1) and OpenMLS (groups) security tests
         run: cargo test --locked
+      - name: libsignal session from bundles served by the real v2 server
+        env:
+          VELOCHAT_TEST_DATABASE_URL: postgresql://postgres:ci-only-throwaway@localhost:5432/postgres
+        run: cargo test --locked -- --ignored
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: cargo-deny

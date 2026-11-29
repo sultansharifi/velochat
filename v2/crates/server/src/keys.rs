@@ -1,0 +1,157 @@
+//! Prekey directory store (migration 0005), running as `keys_svc`.
+//!
+//! Only public key material passes through here. Signatures over prekeys are
+//! checked by the fetching client (libsignal refuses unsigned or forged
+//! prekeys), so the server bounds sizes and counts only.
+
+use sqlx::postgres::PgPool;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::sessions::{connect_pool, StoreError};
+
+#[derive(Clone)]
+pub struct KeyStore {
+    pool: PgPool,
+}
+
+pub struct SignedKey {
+    pub key_id: i32,
+    pub public_key: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
+pub struct OneTimeKey {
+    pub key_id: i32,
+    pub public_key: Vec<u8>,
+}
+
+#[derive(Default)]
+pub struct Upload {
+    pub signed_prekey: Option<SignedKey>,
+    pub kyber_last_resort: Option<SignedKey>,
+    pub one_time: Vec<OneTimeKey>,
+    pub kyber_one_time: Vec<SignedKey>,
+}
+
+pub struct DeviceBundle {
+    pub device_id: Uuid,
+    pub identity_key: Vec<u8>,
+    pub registration_id: i32,
+    pub signed_prekey: SignedKey,
+    pub kyber_prekey: SignedKey,
+    pub one_time_prekey: Option<OneTimeKey>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum UploadError {
+    #[error("device is not active")]
+    DeviceInactive,
+    #[error("a key id was already uploaded")]
+    DuplicateKeyId,
+    #[error("rejected: bad sizes or too many keys")]
+    Invalid,
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl KeyStore {
+    pub fn connect_lazy(url: &str, role: Option<String>) -> Result<Self, StoreError> {
+        Ok(Self {
+            pool: connect_pool(url, role)?,
+        })
+    }
+
+    pub async fn upload(&self, device: Uuid, u: &Upload) -> Result<(), UploadError> {
+        let (spk_id, spk, spk_sig) = split(u.signed_prekey.as_ref());
+        let (kem_id, kem, kem_sig) = split(u.kyber_last_resort.as_ref());
+        let otp_ids: Vec<i32> = u.one_time.iter().map(|k| k.key_id).collect();
+        let otps: Vec<Vec<u8>> = u.one_time.iter().map(|k| k.public_key.clone()).collect();
+        let okem_ids: Vec<i32> = u.kyber_one_time.iter().map(|k| k.key_id).collect();
+        let okems: Vec<Vec<u8>> = u
+            .kyber_one_time
+            .iter()
+            .map(|k| k.public_key.clone())
+            .collect();
+        let okem_sigs: Vec<Vec<u8>> = u
+            .kyber_one_time
+            .iter()
+            .map(|k| k.signature.clone())
+            .collect();
+        let res =
+            sqlx::query("select keys.upload($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)")
+                .bind(device)
+                .bind(spk_id)
+                .bind(spk)
+                .bind(spk_sig)
+                .bind(kem_id)
+                .bind(kem)
+                .bind(kem_sig)
+                .bind(&otp_ids)
+                .bind(&otps)
+                .bind(&okem_ids)
+                .bind(&okems)
+                .bind(&okem_sigs)
+                .execute(&self.pool)
+                .await;
+        match res {
+            Ok(_) => Ok(()),
+            Err(sqlx::Error::Database(e)) => match e.code().as_deref() {
+                Some("28000") => Err(UploadError::DeviceInactive),
+                Some("23505") => Err(UploadError::DuplicateKeyId),
+                Some("23514") | Some("22023") | Some("54000") => Err(UploadError::Invalid),
+                _ => Err(StoreError::from(sqlx::Error::Database(e)).into()),
+            },
+            Err(e) => Err(StoreError::from(e).into()),
+        }
+    }
+
+    pub async fn counts(&self, device: Uuid) -> Result<(i64, i64), StoreError> {
+        let row = sqlx::query("select ec, kem from keys.counts($1)")
+            .bind(device)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok((row.try_get(0)?, row.try_get(1)?))
+    }
+
+    pub async fn fetch_bundles(&self, account: Uuid) -> Result<Vec<DeviceBundle>, StoreError> {
+        let rows = sqlx::query(
+            "select device_id, identity_key, registration_id, spk_id, spk, spk_sig, \
+             kem_id, kem, kem_sig, otp_id, otp from keys.fetch_bundles($1)",
+        )
+        .bind(account)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                let otp_id: Option<i32> = r.try_get(9)?;
+                let otp: Option<Vec<u8>> = r.try_get(10)?;
+                Ok(DeviceBundle {
+                    device_id: r.try_get(0)?,
+                    identity_key: r.try_get(1)?,
+                    registration_id: r.try_get(2)?,
+                    signed_prekey: SignedKey {
+                        key_id: r.try_get(3)?,
+                        public_key: r.try_get(4)?,
+                        signature: r.try_get(5)?,
+                    },
+                    kyber_prekey: SignedKey {
+                        key_id: r.try_get(6)?,
+                        public_key: r.try_get(7)?,
+                        signature: r.try_get(8)?,
+                    },
+                    one_time_prekey: otp_id
+                        .zip(otp)
+                        .map(|(key_id, public_key)| OneTimeKey { key_id, public_key }),
+                })
+            })
+            .collect()
+    }
+}
+
+fn split(k: Option<&SignedKey>) -> (Option<i32>, Option<&[u8]>, Option<&[u8]>) {
+    match k {
+        Some(k) => (Some(k.key_id), Some(&k.public_key), Some(&k.signature)),
+        None => (None, None, None),
+    }
+}

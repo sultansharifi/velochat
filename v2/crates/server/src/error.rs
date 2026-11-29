@@ -20,6 +20,7 @@ pub enum ApiError {
     BadRequest,
     Unauthorized,
     Conflict,
+    DuplicateKeyId,
     Unavailable,
 }
 
@@ -34,6 +35,7 @@ impl ApiError {
             ApiError::BadRequest => StatusCode::BAD_REQUEST,
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
             ApiError::Conflict => StatusCode::CONFLICT,
+            ApiError::DuplicateKeyId => StatusCode::CONFLICT,
             ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -48,6 +50,7 @@ impl ApiError {
             ApiError::BadRequest => "bad_request",
             ApiError::Unauthorized => "invalid_token",
             ApiError::Conflict => "username_taken",
+            ApiError::DuplicateKeyId => "duplicate_key_id",
             ApiError::Unavailable => "unavailable",
         }
     }

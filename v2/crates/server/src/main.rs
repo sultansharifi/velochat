@@ -32,6 +32,11 @@ async fn main() {
     if state.sessions.is_none() {
         tracing::warn!("VELOCHAT_DATABASE_URL not set: session endpoints will answer 503");
     }
+    if state.config.db_role.is_some() && state.config.keys_db_role.is_none() {
+        tracing::warn!(
+            "VELOCHAT_KEYS_DB_ROLE not set: prekey pool runs with the login role's privileges"
+        );
+    }
     if state.webauthn.is_none() {
         tracing::warn!(
             "VELOCHAT_RP_ID/VELOCHAT_RP_ORIGIN not set: passkey endpoints will answer 503"
