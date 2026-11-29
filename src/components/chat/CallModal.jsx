@@ -2,8 +2,12 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
 import { ICE_SERVERS } from '@/lib/iceServers';
-import { getCallMedia, addLocalTracks, waitForIceGathering, attachRemoteStream, CONNECTION_FAILED_MESSAGE } from '@/lib/callMedia';
-import { PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
+import {
+  getCallMedia, addLocalTracks, waitForIceGathering, attachRemoteStream, CONNECTION_FAILED_MESSAGE,
+  collectRemoteTrack, canShareScreen, startScreenShare, stopScreenShare, keepLocalMediaAlive,
+  candidateWriter, describeCandidates, RING_TIMEOUT_MS,
+} from '@/lib/callMedia';
+import { PhoneOff, Mic, MicOff, Video, VideoOff, MonitorUp, MonitorX } from 'lucide-react';
 
 
 const avatarColors = ['bg-red-400','bg-blue-400','bg-green-400','bg-purple-400','bg-orange-400','bg-pink-400','bg-teal-400','bg-cyan-400'];
@@ -34,6 +38,13 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   const signalIdRef = useRef(null);
   const appliedCandidatesRef = useRef(new Set());
   const endedRef = useRef(false);
+  const screenTrackRef = useRef(null);
+  const stopKeepAliveRef = useRef(null);
+  const ringTimerRef = useRef(null);
+  const writerRef = useRef(null);
+  const lastSignalRef = useRef(null);
+  const [sharing, setSharing] = useState(false);
+  const [, forceRender] = useState(0);
 
   const stepRef = useRef('starting');
   const [step, setStepState] = useState('starting');
@@ -78,22 +89,37 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
     addLocalTracks(pc, stream, type, { receiveMissing: true });
 
     pc.ontrack = (e) => {
-      remoteStreamRef.current = e.streams[0];
+      const remote = collectRemoteTrack(remoteStreamRef, e);
       const remoteEl = type === 'video' ? remoteVideoRef.current : remoteAudioRef.current;
-      attachRemoteStream(remoteEl, e.streams[0]);
+      attachRemoteStream(remoteEl, remote);
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') setStatus('active');
-      if (pc.connectionState === 'failed') fail(CONNECTION_FAILED_MESSAGE);
+      if (pc.connectionState === 'connected') {
+        clearTimeout(ringTimerRef.current);
+        setStatus('active');
+      }
+      if (pc.connectionState === 'failed') {
+        const why = describeCandidates(writerRef.current?.types || [], lastSignalRef.current?.callee_ice);
+        console.warn('[calls] connection failed;', why);
+        fail(`${CONNECTION_FAILED_MESSAGE} (${why})`);
+      }
     };
+    stopKeepAliveRef.current = keepLocalMediaAlive(pc, localStreamRef, {
+      isSharing: () => !!screenTrackRef.current,
+      onChange: () => {
+        if (localVideoRef.current) { localVideoRef.current.srcObject = null; localVideoRef.current.srcObject = localStreamRef.current; }
+        forceRender((n) => n + 1);
+      },
+    });
 
-    // Candidates found after the offer is sent are trickled through caller_ice.
-    const lateCandidates = [];
-    let offerSent = false;
+    // Every candidate goes to caller_ice, including ones found while the call
+    // row is still being created (those used to be dropped, and on long
+    // distance calls they were often the TURN relay candidates).
+    const writer = candidateWriter((json) =>
+      client.entities.CallSignal.update(signalIdRef.current, { caller_ice: json }));
+    writerRef.current = writer;
     pc.onicecandidate = (e) => {
-      if (!e.candidate || !offerSent || !signalIdRef.current) return;
-      lateCandidates.push(e.candidate.toJSON());
-      client.entities.CallSignal.update(signalIdRef.current, { caller_ice: JSON.stringify(lateCandidates) }).catch(() => {});
+      if (e.candidate) writer.add(e.candidate.toJSON());
     };
 
     setStep('creating offer');
@@ -120,7 +146,18 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
       offer_sdp: JSON.stringify(pc.localDescription),
     });
     signalIdRef.current = signal.id;
-    offerSent = true;
+    writer.enable();
+    // Stop ringing if nobody answers, so no stale "pending" call is left behind.
+    ringTimerRef.current = setTimeout(() => {
+      if (pc.connectionState === 'connected' || endedRef.current) return;
+      if (lastSignalRef.current?.answer_sdp) return;
+      endedRef.current = true;
+      cleanup();
+      client.entities.CallSignal.update(signal.id, { status: 'ended' }).catch(() => {});
+      setError('No answer.');
+      setStatus('ended');
+      setTimeout(onEnd, 2000);
+    }, RING_TIMEOUT_MS);
     setStep('waiting for answer');
     console.info('[calls] call signal created; ringing');
     setSignalId(signal.id);
@@ -134,6 +171,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
         return;
       }
       if (!s) return;
+      lastSignalRef.current = s;
       if (s.status === 'rejected' || s.status === 'ended') {
         clearInterval(pollRef.current);
         cleanup();
@@ -160,6 +198,9 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
 
   const cleanup = () => {
     clearInterval(pollRef.current);
+    clearTimeout(ringTimerRef.current);
+    stopKeepAliveRef.current?.();
+    screenTrackRef.current?.stop();
     pcRef.current?.close();
     localStreamRef.current?.getTracks().forEach(t => t.stop());
   };
@@ -177,6 +218,27 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   const toggleMute = () => {
     localStreamRef.current?.getAudioTracks().forEach(t => { t.enabled = muted; });
     setMuted(v => !v);
+  };
+
+  const toggleShare = async () => {
+    const pc = pcRef.current;
+    if (!pc) return;
+    if (screenTrackRef.current) {
+      await stopScreenShare(pc, screenTrackRef.current, localStreamRef.current);
+      screenTrackRef.current = null;
+      setSharing(false);
+      return;
+    }
+    try {
+      screenTrackRef.current = await startScreenShare(pc, () => {
+        stopScreenShare(pc, null, localStreamRef.current);
+        screenTrackRef.current = null;
+        setSharing(false);
+      });
+      setSharing(true);
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError') setNotice(err?.message || 'Screen sharing could not start.');
+    }
   };
 
   const toggleVideo = () => {
@@ -222,6 +284,11 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
         {type === 'video' && hasLocalVideo && (
           <button onClick={toggleVideo} className={`w-14 h-14 rounded-full flex items-center justify-center ${videoOff ? 'bg-white/20' : 'bg-white/10'}`}>
             {videoOff ? <VideoOff className="w-6 h-6 text-white" /> : <Video className="w-6 h-6 text-white" />}
+          </button>
+        )}
+        {type === 'video' && status === 'active' && canShareScreen(pcRef.current) && (
+          <button onClick={toggleShare} title={sharing ? 'Stop sharing' : 'Share screen'} className={`w-14 h-14 rounded-full flex items-center justify-center ${sharing ? 'bg-green-500' : 'bg-white/10'}`}>
+            {sharing ? <MonitorX className="w-6 h-6 text-white" /> : <MonitorUp className="w-6 h-6 text-white" />}
           </button>
         )}
         <button onClick={toggleMute} className={`w-14 h-14 rounded-full flex items-center justify-center ${muted ? 'bg-white/20' : 'bg-white/10'}`}>

@@ -11,6 +11,8 @@ import CallsTab from './tabs/CallsTab';
 import SettingsTab from './tabs/SettingsTab';
 import { Loader2 } from 'lucide-react';
 import IncomingCallModal from '../components/chat/IncomingCallModal.jsx';
+import CallModal from '../components/chat/CallModal.jsx';
+import { CallContext } from '@/lib/callContext';
 
 export default function ChatApp() {
   const navigate = useNavigate();
@@ -22,6 +24,7 @@ export default function ChatApp() {
   const [loading, setLoading] = useState(true);
   const [authState, setAuthState] = useState('loading');
   const [incomingCall, setIncomingCall] = useState(null);
+  const [outgoingCall, setOutgoingCall] = useState(null);
 
   const activeTab = (() => {
     if (location.pathname.startsWith('/contacts')) return 'contacts';
@@ -90,7 +93,12 @@ export default function ChatApp() {
         const rows = await client.entities.CallSignal.filter(
           { callee_email: currentUser.email, status: 'pending' }, '-created_date', 1);
         const s = rows?.[0];
-        if (!stopped && s && Date.now() - new Date(s.created_date).getTime() < 45000) {
+        // Callers end unanswered calls after RING_TIMEOUT_MS, so a pending row
+        // is normally fresh. The wide window only guards against old rows from
+        // crashed callers; it must tolerate a phone clock that is minutes off,
+        // which is common across countries and broke ringing with a 45 s window.
+        const age = s ? Math.abs(Date.now() - new Date(s.created_date).getTime()) : Infinity;
+        if (!stopped && s && age < 10 * 60 * 1000) {
           console.info('[calls] incoming call found by polling');
           setIncomingCall(s);
         }
@@ -171,6 +179,7 @@ export default function ChatApp() {
   }
 
   return (
+    <CallContext.Provider value={setOutgoingCall}>
     <div
       className="h-screen flex flex-col bg-background overflow-hidden"
       style={{ paddingTop: 'env(safe-area-inset-top)' }}
@@ -215,5 +224,15 @@ export default function ChatApp() {
         />
       )}
     </div>
+      {outgoingCall && (
+        <CallModal
+          type={outgoingCall.type}
+          contactName={outgoingCall.contactName}
+          contactEmail={outgoingCall.contactEmail}
+          currentUser={currentUser}
+          onEnd={() => setOutgoingCall(null)}
+        />
+      )}
+    </CallContext.Provider>
   );
 }

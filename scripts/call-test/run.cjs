@@ -21,6 +21,12 @@ const cases = [
     r => r.callerSends.length === 0 && r.callerReceivesFlowing.video && r.callerReceivesFlowing.audio],
   ['voice call, both have mic', { type: 'voice', caller: { camera: false, mic: true }, callee: { camera: false, mic: true } },
     r => r.callerReceivesFlowing.audio && r.calleeReceivesFlowing.audio && !('video' in r.callerReceivesFlowing)],
+  ['video call, CALLER shares screen', { type: 'video', caller: { camera: true, mic: true }, callee: { camera: true, mic: true }, share: 'caller' },
+    r => r.shareBytes > 0 && r.afterStopSenderIsCamera],
+  ['video call, CALLEE with no camera shares screen', { type: 'video', caller: { camera: true, mic: true }, callee: { camera: false, mic: true }, share: 'callee' },
+    r => r.shareBytes > 0 && r.remoteStreamTracks.includes('audio')],
+  ['video call, camera+mic restart after page returns', { type: 'video', caller: { camera: true, mic: true }, callee: { camera: true, mic: true }, recover: true },
+    r => r.recovered === true],
 ];
 
 (async () => {
@@ -36,6 +42,10 @@ const cases = [
     if (!pass) failed++;
     console.log(`${pass ? 'PASS' : 'FAIL'} ${name}\n     ${JSON.stringify(r)}`);
   }
+  const w = await page.evaluate(() => window.runWriterOrder());
+  const wpass = w.stored === 3 && w.types.join() === 'host,srflx,relay';
+  if (!wpass) failed++;
+  console.log(`${wpass ? 'PASS' : 'FAIL'} ICE candidate writes keep every candidate\n     ${JSON.stringify(w)}`);
   await browser.close(); srv.close();
   console.log(failed ? `${failed} FAILED` : 'ALL CALL TESTS PASSED');
   process.exit(failed ? 1 : 0);

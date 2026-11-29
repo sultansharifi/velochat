@@ -1,9 +1,13 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
-import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, MonitorUp, MonitorX } from 'lucide-react';
 import { ICE_SERVERS } from '@/lib/iceServers';
-import { getCallMedia, addLocalTracks, attachRemoteStream, CONNECTION_FAILED_MESSAGE } from '@/lib/callMedia';
+import {
+  getCallMedia, addLocalTracks, attachRemoteStream, CONNECTION_FAILED_MESSAGE,
+  allowVideoSending, collectRemoteTrack, canShareScreen, startScreenShare, stopScreenShare,
+  keepLocalMediaAlive, candidateWriter, describeCandidates,
+} from '@/lib/callMedia';
 
 
 function getColor(name) {
@@ -33,6 +37,12 @@ export default function IncomingCallModal({ signal, onClose }) {
   const remoteVideoRef = useRef(null);
   const localVideoRef = useRef(null);
   const remoteStreamRef = useRef(null);
+  const screenTrackRef = useRef(null);
+  const stopKeepAliveRef = useRef(null);
+  const writerRef = useRef(null);
+  const lastCallerIceRef = useRef(null);
+  const [sharing, setSharing] = useState(false);
+  const [, forceRender] = useState(0);
 
   useEffect(() => {
     // Watch for caller hanging up during ringing
@@ -49,6 +59,7 @@ export default function IncomingCallModal({ signal, onClose }) {
       try { d = await client.entities.CallSignal.get(signal.id); } catch { return; }
       if (!d) return;
       if (d.status === 'ended' || d.status === 'rejected') { doCleanup(); onClose(); return; }
+      lastCallerIceRef.current = d.caller_ice;
       if (pcRef.current) await applyCallerIce(pcRef.current, d.caller_ice);
     }, 1500);
     return () => doCleanup();
@@ -68,6 +79,8 @@ export default function IncomingCallModal({ signal, onClose }) {
 
   const doCleanup = () => {
     clearInterval(pollRef.current);
+    stopKeepAliveRef.current?.();
+    screenTrackRef.current?.stop();
     unsubRef.current?.();
     localStreamRef.current?.getTracks().forEach(t => t.stop());
     pcRef.current?.close();
@@ -100,13 +113,21 @@ export default function IncomingCallModal({ signal, onClose }) {
       pcRef.current = pc;
 
       pc.ontrack = (e) => {
-        remoteStreamRef.current = e.streams[0];
-        attachRemoteStream(remoteVideoRef.current, e.streams[0]);
+        attachRemoteStream(remoteVideoRef.current, collectRemoteTrack(remoteStreamRef, e));
       };
+      stopKeepAliveRef.current = keepLocalMediaAlive(pc, localStreamRef, {
+        isSharing: () => !!screenTrackRef.current,
+        onChange: () => {
+          if (localVideoRef.current) { localVideoRef.current.srcObject = null; localVideoRef.current.srcObject = localStreamRef.current; }
+          forceRender((n) => n + 1);
+        },
+      });
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') setPhase('active');
         if (pc.connectionState === 'failed') {
-          setError(CONNECTION_FAILED_MESSAGE);
+          const why = describeCandidates(writerRef.current?.types || [], lastCallerIceRef.current);
+          console.warn('[calls] connection failed;', why);
+          setError(`${CONNECTION_FAILED_MESSAGE} (${why})`);
           client.entities.CallSignal.update(signal.id, { status: 'ended' }).catch(() => {});
           doCleanup();
           setPhase('failed');
@@ -114,12 +135,12 @@ export default function IncomingCallModal({ signal, onClose }) {
       };
 
       // Register before creating the answer so no candidate is missed.
-      const calleeCandidates = [];
+      // Writes are serialized so an older, shorter list never overwrites a newer one.
+      const writer = candidateWriter((json) => client.entities.CallSignal.update(signal.id, { callee_ice: json }));
+      writerRef.current = writer;
+      writer.enable();
       pc.onicecandidate = (e) => {
-        if (e.candidate) {
-          calleeCandidates.push(e.candidate.toJSON());
-          client.entities.CallSignal.update(signal.id, { callee_ice: JSON.stringify(calleeCandidates) }).catch(() => {});
-        }
+        if (e.candidate) writer.add(e.candidate.toJSON());
       };
 
       // Read the latest row: the caller may have trickled more candidates since it rang.
@@ -130,6 +151,8 @@ export default function IncomingCallModal({ signal, onClose }) {
       await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(fresh.offer_sdp)));
       // Attach to the transceivers the offer created; kinds we lack stay receive-only.
       addLocalTracks(pc, stream, signal.call_type);
+      allowVideoSending(pc, signal.call_type);
+      lastCallerIceRef.current = fresh.caller_ice;
       await applyCallerIce(pc, fresh.caller_ice);
 
       step = 'answering';
@@ -172,6 +195,27 @@ export default function IncomingCallModal({ signal, onClose }) {
     const t = localStreamRef.current?.getAudioTracks()[0];
     if (t) { t.enabled = muted; setMuted(!muted); }
   };
+  const toggleShare = async () => {
+    const pc = pcRef.current;
+    if (!pc) return;
+    if (screenTrackRef.current) {
+      await stopScreenShare(pc, screenTrackRef.current, localStreamRef.current);
+      screenTrackRef.current = null;
+      setSharing(false);
+      return;
+    }
+    try {
+      screenTrackRef.current = await startScreenShare(pc, () => {
+        stopScreenShare(pc, null, localStreamRef.current);
+        screenTrackRef.current = null;
+        setSharing(false);
+      });
+      setSharing(true);
+    } catch (err) {
+      if (err?.name !== 'NotAllowedError') setNotice(err?.message || 'Screen sharing could not start.');
+    }
+  };
+
   const toggleVideo = () => {
     const t = localStreamRef.current?.getVideoTracks()[0];
     if (t) { t.enabled = videoOff; setVideoOff(!videoOff); }
@@ -257,6 +301,11 @@ export default function IncomingCallModal({ signal, onClose }) {
           {signal.call_type === 'video' && hasLocalVideo && (
             <button onClick={toggleVideo} className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${videoOff ? 'bg-white text-slate-900' : 'bg-white/20 text-white'}`}>
               {videoOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
+            </button>
+          )}
+          {signal.call_type === 'video' && phase === 'active' && canShareScreen(pcRef.current) && (
+            <button onClick={toggleShare} title={sharing ? 'Stop sharing' : 'Share screen'} className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${sharing ? 'bg-green-500 text-white' : 'bg-white/20 text-white'}`}>
+              {sharing ? <MonitorX className="w-6 h-6" /> : <MonitorUp className="w-6 h-6" />}
             </button>
           )}
           <button onClick={handleEnd} className="w-16 h-16 rounded-full bg-red-500 flex items-center justify-center text-white hover:bg-red-600 shadow-xl">
