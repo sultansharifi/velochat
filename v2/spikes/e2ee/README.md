@@ -73,9 +73,9 @@ cargo deny --locked check
 
 ## Not covered yet (Phase 2 work)
 
-* Unidentified delivery: sends are still authenticated, so the server sees
-  who sends at request time (it does not store it). Signal's delivery
-  tokens would remove that.
+* Deriving the access key from a libsignal/zkgroup profile key and sharing
+  profile keys between contacts (s06 uses a random 16-byte key).
+* Network-level metadata: the server still sees the sender's IP address.
 * Persistent encrypted client-side stores.
 * Prekey replenishment on the server.
 * The Flutter/FFI boundary.

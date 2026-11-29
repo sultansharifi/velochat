@@ -168,7 +168,21 @@ async fn call(
     token: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    call_h(app, method, uri, token, &[], body).await
+}
+
+async fn call_h(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    extra: &[(&str, String)],
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let mut b = Request::builder().method(method).uri(uri);
+    for (k, v) in extra {
+        b = b.header(*k, v);
+    }
     if let Some(t) = token {
         b = b.header("authorization", format!("Bearer {t}"));
     }
@@ -1101,5 +1115,224 @@ async fn s05_sealed_sender_end_to_end() {
     )
     .await;
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    db.drop_db().await;
+}
+
+/// Unidentified delivery: Bob publishes an access key hash; Alice, who
+/// learnt the key from Bob (in the apps, from his profile key inside an
+/// encrypted message), sends a sealed message with no account credentials.
+/// The request carries nothing that names Alice. Without the key nobody can
+/// write to Bob this way, and a wrong key looks the same as an unknown
+/// account.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s06_unidentified_delivery_end_to_end() {
+    let db = TestDb::new().await;
+    let (root, ss) = sealed_sender_material();
+    let app = app_with(&db, Some(ss));
+    let mut alice = user(&db, "alice").await;
+    let mut phone = user(&db, "bob").await;
+    let mut laptop = device(&db, phone.account, 2).await;
+    let eve = user(&db, "eve").await;
+    for d in [&mut phone, &mut laptop] {
+        let up = make_prekeys(d, 1, 1).await;
+        let (st, _) = call(&app, "PUT", "/v1/keys", Some(&d.token.clone()), Some(up)).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+    }
+    let access_key: [u8; 16] = OsRng.unwrap_err().random();
+    let ak = B64.encode(access_key);
+
+    // Setting the key needs Bob's own session and exactly 16 bytes.
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/messages/access-key",
+        None,
+        Some(json!({"key": ak})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/messages/access-key",
+        Some(&phone.token),
+        Some(json!({"key": B64.encode([1u8; 8])})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/messages/access-key",
+        Some(&phone.token),
+        Some(json!({"key": ak})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let mut c = PgConnection::connect(&db.url).await.expect("connect");
+    let stored: Vec<u8> =
+        sqlx::query_scalar("select key_hash from delivery.access_keys where account_id = $1")
+            .bind(phone.account)
+            .fetch_one(&mut c)
+            .await
+            .expect("hash");
+    assert_ne!(stored, access_key.to_vec(), "raw access key stored");
+    assert_eq!(stored.len(), 32);
+
+    // Alice's certificate is fetched separately (once a day in the app).
+    let (_, cj) = call(
+        &app,
+        "GET",
+        "/v1/certificate/sender",
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    let cert = SenderCertificate::deserialize(&d(&cj["certificate"])).expect("cert");
+    let (_, b) = call(
+        &app,
+        "GET",
+        &format!("/v1/keys/bundles/{}", phone.account),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    let now = SystemTime::now();
+    let now_ts = Timestamp::from_epoch_millis(
+        now.duration_since(SystemTime::UNIX_EPOCH)
+            .expect("time")
+            .as_millis() as u64,
+    );
+    let mut r = OsRng.unwrap_err();
+    let mut out = Vec::new();
+    for dev in b["devices"].as_array().expect("devices") {
+        let n = dev["device_number"].as_u64().expect("n") as u8;
+        let to = ProtocolAddress::new(phone.account.to_string(), DeviceId::new(n).expect("id"));
+        initiate_session(
+            &to,
+            &alice.addr,
+            &mut alice.store.session_store,
+            &mut alice.store.identity_store,
+            &bundle_from(dev, n),
+            now,
+            &mut r,
+        )
+        .await
+        .expect("session");
+        let sealed = sealed_sender_encrypt(
+            &to,
+            &cert,
+            b"no one saw me send this",
+            &mut alice.store.session_store,
+            &mut alice.store.identity_store,
+            now,
+            &mut r,
+        )
+        .await
+        .expect("seal");
+        out.push(json!({"device_id": dev["device_id"], "payload": B64.encode(&sealed)}));
+    }
+    let body = json!({"recipient": phone.account, "idempotency_key": B64.encode([3u8; 16]), "messages": out});
+    let hdr = |k: &str| vec![("unidentified-access-key", k.to_string())];
+    let uri = "/v1/messages/unidentified";
+
+    // Refusals: no key, wrong key, unknown account (same answer), and a
+    // bearer token next to the key (would link the sender).
+    let (st, _) = call_h(&app, "POST", uri, None, &[], Some(body.clone())).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, e1) = call_h(
+        &app,
+        "POST",
+        uri,
+        None,
+        &hdr(&B64.encode([0u8; 16])),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "wrong key");
+    let mut unknown = body.clone();
+    unknown["recipient"] = json!(Uuid::new_v4());
+    let (st, e2) = call_h(&app, "POST", uri, None, &hdr(&ak), Some(unknown)).await;
+    assert_eq!(
+        (st, e1),
+        (StatusCode::UNAUTHORIZED, e2),
+        "unknown account must look like a wrong key"
+    );
+    let (st, _) = call_h(
+        &app,
+        "POST",
+        uri,
+        Some(&alice.token),
+        &hdr(&ak),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "bearer token on the unidentified route"
+    );
+    let mut eve_body = body.clone();
+    eve_body["idempotency_key"] = json!(B64.encode([4u8; 16]));
+    let (st, _) = call_h(
+        &app,
+        "POST",
+        uri,
+        None,
+        &hdr(&B64.encode([7u8; 16])),
+        Some(eve_body),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::UNAUTHORIZED,
+        "eve without the key cannot write to bob"
+    );
+    let _ = eve;
+    let (_, m) = call(&app, "GET", "/v1/messages", Some(&phone.token), None).await;
+    assert_eq!(m["messages"], json!([]), "refused sends stored nothing");
+
+    // The real send: no Authorization header at all.
+    let (st, _) = call_h(&app, "POST", uri, None, &hdr(&ak), Some(body)).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+
+    for (dv, n) in [(&mut phone, 1u8), (&mut laptop, 2u8)] {
+        let (_, m) = call(&app, "GET", "/v1/messages", Some(&dv.token.clone()), None).await;
+        let wire = B64
+            .decode(m["messages"][0]["payload"].as_str().expect("p"))
+            .expect("b64");
+        let res = sealed_sender_decrypt(
+            &wire,
+            &root.public_key,
+            now_ts,
+            None,
+            dv.account.to_string(),
+            DeviceId::new(n).expect("id"),
+            &mut dv.store.identity_store,
+            &mut dv.store.session_store,
+            &mut dv.store.pre_key_store,
+            &dv.store.signed_pre_key_store,
+            &mut dv.store.kyber_pre_key_store,
+        )
+        .await
+        .expect("open");
+        assert_eq!(res.sender_uuid, alice.account.to_string());
+        assert_eq!(res.message, b"no one saw me send this");
+    }
+
+    // Rotating the key (e.g. after blocking someone) cuts off the old one.
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/messages/access-key",
+        Some(&laptop.token),
+        Some(json!({"key": B64.encode([9u8; 16])})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call_h(&app, "POST", uri, None, &hdr(&ak), Some(json!({"recipient": phone.account,
+        "idempotency_key": B64.encode([5u8; 16]), "messages": [{"device_id": phone.device, "payload": "AQ"}, {"device_id": laptop.device, "payload": "AQ"}]}))).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
     db.drop_db().await;
 }
