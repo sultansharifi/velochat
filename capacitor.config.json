@@ -1,0 +1,12 @@
+{
+  "appId": "com.sultansharifi.velochat",
+  "appName": "VeloChat",
+  "webDir": "dist",
+  "server": {
+    "url": "https://sultansharifi.github.io/velochat/",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
