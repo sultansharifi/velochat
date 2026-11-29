@@ -1,0 +1,11 @@
+# Known, already-public findings in old history. Each entry is reviewed.
+# Do not add new entries without revoking the credential first.
+#
+# metered.ca TURN username/credential hard-coded in CallModal.jsx in July 2026.
+# Removed from the code in PR #7 (TURN config now comes from the
+# VITE_ICE_SERVERS build secret). The values stay in git history, so the
+# credential must be treated as public and revoked at metered.ca.
+0be181b5aaceaeba7c6a167a1ed513ac04f1f0a0:src/components/chat/CallModal.jsx:generic-api-key:12
+0be181b5aaceaeba7c6a167a1ed513ac04f1f0a0:src/components/chat/CallModal.jsx:generic-api-key:17
+0be181b5aaceaeba7c6a167a1ed513ac04f1f0a0:src/components/chat/CallModal.jsx:generic-api-key:22
+0be181b5aaceaeba7c6a167a1ed513ac04f1f0a0:src/components/chat/CallModal.jsx:generic-api-key:27
