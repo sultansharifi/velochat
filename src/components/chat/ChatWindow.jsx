@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useStartCall } from '@/lib/callContext';
 import { motion, useMotionValue, animate } from 'framer-motion';
 import { client } from '@/api/client';
 import ChatHeader from './ChatHeader';
@@ -30,6 +31,11 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const [sending, setSending] = useState(false);
   const [pendingFile, setPendingFile] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
+  const appStartCall = useStartCall();
+  // Prefer the app-level call so it survives leaving this chat.
+  const startCall = (type) => (appStartCall
+    ? appStartCall({ type, contactName, contactEmail })
+    : setActiveCall(type));
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const bottomRef = useRef(null);
   const pullY = useMotionValue(0);
@@ -243,8 +249,8 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         conversation={conversation}
         currentUserEmail={currentUser?.email}
         onBack={onBack}
-        onVoiceCall={() => setActiveCall('voice')}
-        onVideoCall={() => setActiveCall('video')}
+        onVoiceCall={() => startCall('voice')}
+        onVideoCall={() => startCall('video')}
       />
 
       <motion.div
