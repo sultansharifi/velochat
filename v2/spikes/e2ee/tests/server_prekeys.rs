@@ -3,7 +3,7 @@
 //! `GET /v1/keys/bundles/{account}`, starts a PQXDH session and Bob reads
 //! her message. The server runs in-process against a throwaway PostgreSQL
 //! database, with sessions as `auth_svc` and the prekey directory as
-//! `keys_svc`.
+//! `keys_svc`, and delivery as `delivery_svc`.
 //!
 //! Needs a disposable PostgreSQL 16:
 //!   VELOCHAT_TEST_DATABASE_URL=postgresql://postgres@host:port/postgres \
@@ -84,16 +84,14 @@ impl TestDb {
 
 struct User {
     account: Uuid,
+    device: Uuid,
     token: String,
     addr: ProtocolAddress,
     store: InMemSignalProtocolStore,
 }
 
 async fn user(db: &TestDb, name: &str) -> User {
-    let mut r = OsRng.unwrap_err();
-    let identity = IdentityKeyPair::generate(&mut r);
-    let reg_id: u32 = r.random_range(1..16380);
-    let (account, device) = (Uuid::new_v4(), Uuid::new_v4());
+    let account = Uuid::new_v4();
     let mut c = PgConnection::connect(&db.url).await.expect("connect");
     sqlx::query("insert into identity.accounts (id, username) values ($1, $2)")
         .bind(account)
@@ -101,6 +99,18 @@ async fn user(db: &TestDb, name: &str) -> User {
         .execute(&mut c)
         .await
         .expect("account");
+    device(db, account, 1).await
+}
+
+/// Another device of `account`, with its own identity key and sessions.
+/// `n` is the libsignal device number (1..=127) the app would map the
+/// server's device id to.
+async fn device(db: &TestDb, account: Uuid, n: u8) -> User {
+    let mut r = OsRng.unwrap_err();
+    let identity = IdentityKeyPair::generate(&mut r);
+    let reg_id: u32 = r.random_range(1..16380);
+    let device = Uuid::new_v4();
+    let mut c = PgConnection::connect(&db.url).await.expect("connect");
     sqlx::query("insert into devices.devices (id, account_id, identity_key, registration_id) values ($1, $2, $3, $4)")
         .bind(device)
         .bind(account)
@@ -113,8 +123,9 @@ async fn user(db: &TestDb, name: &str) -> User {
     let pair = sessions.start(account, device).await.expect("session");
     User {
         account,
+        device,
         token: pair.access.value,
-        addr: ProtocolAddress::new(account.to_string(), DeviceId::new(1).expect("id")),
+        addr: ProtocolAddress::new(account.to_string(), DeviceId::new(n).expect("id")),
         store: InMemSignalProtocolStore::new(identity, reg_id).expect("store"),
     }
 }
@@ -124,6 +135,7 @@ fn app(db: &TestDb) -> axum::Router {
         database_url: Some(Secret::new(db.url.clone())),
         db_role: Some("auth_svc".into()),
         keys_db_role: Some("keys_svc".into()),
+        delivery_db_role: Some("delivery_svc".into()),
         ..Config::default()
     };
     router(AppState::new(cfg).expect("state"))
@@ -233,7 +245,7 @@ fn d(v: &Value) -> Vec<u8> {
 }
 
 /// Turn the server's JSON into a libsignal bundle (what the app will do).
-fn bundle_from(dev: &Value) -> PreKeyBundle {
+fn bundle_from(dev: &Value, n: u8) -> PreKeyBundle {
     let otp = dev
         .get("one_time_prekey")
         .filter(|v| !v.is_null())
@@ -247,7 +259,7 @@ fn bundle_from(dev: &Value) -> PreKeyBundle {
     let kem = &dev["kyber_prekey"];
     PreKeyBundle::new(
         dev["registration_id"].as_u64().expect("reg") as u32,
-        DeviceId::new(1).expect("id"),
+        DeviceId::new(n).expect("id"),
         otp,
         SignedPreKeyId::from(spk["key_id"].as_u64().expect("id") as u32),
         PublicKey::deserialize(&d(&spk["public_key"])).expect("spk"),
@@ -328,7 +340,7 @@ async fn s01_session_from_server_bundle_end_to_end() {
     let devs = b["devices"].as_array().expect("devices");
     assert_eq!(devs.len(), 1);
     assert!(!devs[0]["one_time_prekey"].is_null());
-    let bundle = bundle_from(&devs[0]);
+    let bundle = bundle_from(&devs[0], 1);
     let mut r = OsRng.unwrap_err();
     initiate_session(
         &bob.addr,
@@ -379,7 +391,7 @@ async fn s01_session_from_server_bundle_end_to_end() {
         &carol.addr,
         &mut carol.store.session_store,
         &mut carol.store.identity_store,
-        &bundle_from(&forged),
+        &bundle_from(&forged, 1),
         SystemTime::now(),
         &mut r,
     )
@@ -472,5 +484,296 @@ async fn s02_directory_rules() {
     // Bundles carry public keys only.
     let text = b.to_string();
     assert!(!text.contains("private"), "{text}");
+    db.drop_db().await;
+}
+
+/// Bob has a phone and a laptop. Alice must encrypt to both through the
+/// delivery API; each device reads only its own envelope, and the server
+/// stores ciphertext without a sender.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s03_multi_device_delivery_end_to_end() {
+    let db = TestDb::new().await;
+    let app = app(&db);
+    let mut alice = user(&db, "alice").await;
+    let mut phone = user(&db, "bob").await;
+    let mut laptop = device(&db, phone.account, 2).await;
+    for d in [&mut phone, &mut laptop] {
+        let up = make_prekeys(d, 1, 1).await;
+        let (st, _) = call(&app, "PUT", "/v1/keys", Some(&d.token.clone()), Some(up)).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+    }
+    let idem = B64.encode([7u8; 16]);
+
+    // Sending to the phone only: refused, laptop reported missing.
+    let (st, e) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(json!({
+        "recipient": phone.account, "idempotency_key": idem,
+        "messages": [{"device_id": phone.device, "payload": B64.encode([1u8; 8])}]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(e["error"], "device_mismatch");
+    assert_eq!(e["missing_devices"], json!([laptop.device]));
+
+    // Alice fetches both bundles and encrypts once per device.
+    let (_, b) = call(
+        &app,
+        "GET",
+        &format!("/v1/keys/bundles/{}", phone.account),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    let text = "meet at 9931, both devices";
+    let mut out = Vec::new();
+    let mut r = OsRng.unwrap_err();
+    for dev in b["devices"].as_array().expect("devices") {
+        let id: Uuid = dev["device_id"]
+            .as_str()
+            .expect("id")
+            .parse()
+            .expect("uuid");
+        let target = if id == phone.device {
+            &phone.addr
+        } else {
+            &laptop.addr
+        };
+        let n: u8 = if id == phone.device { 1 } else { 2 };
+        initiate_session(
+            target,
+            &alice.addr,
+            &mut alice.store.session_store,
+            &mut alice.store.identity_store,
+            &bundle_from(dev, n),
+            SystemTime::now(),
+            &mut r,
+        )
+        .await
+        .expect("session");
+        let target = target.clone();
+        let c = send(&mut alice, &target, text).await;
+        out.push(json!({"device_id": id, "payload": B64.encode(c.serialize())}));
+    }
+    assert_eq!(out.len(), 2);
+    let body = json!({"recipient": phone.account, "idempotency_key": idem, "messages": out});
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(&app, "POST", "/v1/messages", Some(&alice.token), Some(body)).await;
+    assert_eq!(st, StatusCode::NO_CONTENT, "retry is idempotent");
+
+    // What the server holds: two opaque envelopes, no plaintext, no sender.
+    let mut c = PgConnection::connect(&db.url).await.expect("connect");
+    let rows: Vec<(Uuid, Vec<u8>)> =
+        sqlx::query_as("select recipient_dev, payload from delivery.envelopes")
+            .fetch_all(&mut c)
+            .await
+            .expect("rows");
+    assert_eq!(
+        rows.len(),
+        2,
+        "one envelope per device, retry not duplicated"
+    );
+    let alice_id = alice.account.to_string();
+    for (_, p) in &rows {
+        assert!(!p.windows(4).any(|w| w == b"9931"), "plaintext on server");
+        assert!(
+            !p.windows(alice_id.len()).any(|w| w == alice_id.as_bytes()),
+            "sender id on server"
+        );
+    }
+    let cols: Vec<String> = sqlx::query_scalar(
+        "select column_name::text from information_schema.columns \
+         where table_schema = 'delivery' and table_name = 'envelopes' order by 1",
+    )
+    .fetch_all(&mut c)
+    .await
+    .expect("cols");
+    assert_eq!(
+        cols,
+        [
+            "created_at",
+            "expires_at",
+            "id",
+            "idempotency",
+            "payload",
+            "recipient_dev"
+        ]
+    );
+
+    // Each device fetches, decrypts and acknowledges only its own envelope.
+    let mut phone_wire = Vec::new();
+    for d in [&mut phone, &mut laptop] {
+        let (st, m) = call(&app, "GET", "/v1/messages", Some(&d.token.clone()), None).await;
+        assert_eq!(st, StatusCode::OK);
+        let msgs = m["messages"].as_array().expect("messages").clone();
+        assert_eq!(msgs.len(), 1);
+        let wire = B64
+            .decode(msgs[0]["payload"].as_str().expect("str"))
+            .expect("b64");
+        assert_eq!(receive(d, &alice.addr, &wire).await.expect("decrypt"), text);
+        if phone_wire.is_empty() {
+            phone_wire = wire;
+        }
+        let (st, a) = call(
+            &app,
+            "POST",
+            "/v1/messages/ack",
+            Some(&d.token.clone()),
+            Some(json!({"ids": [msgs[0]["id"]]})),
+        )
+        .await;
+        assert_eq!((st, a["acknowledged"].as_i64()), (StatusCode::OK, Some(1)));
+        let (_, m) = call(&app, "GET", "/v1/messages", Some(&d.token.clone()), None).await;
+        assert_eq!(m["messages"], json!([]));
+    }
+    // The phone's envelope is useless to the laptop.
+    assert!(receive(&mut laptop, &alice.addr, &phone_wire)
+        .await
+        .is_err());
+
+    // After the laptop is unlinked, a send that still includes it is refused.
+    sqlx::query("update devices.devices set revoked_at = now() where id = $1")
+        .bind(laptop.device)
+        .execute(&mut c)
+        .await
+        .expect("revoke");
+    let (st, e) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(json!({
+        "recipient": phone.account, "idempotency_key": B64.encode([8u8; 16]),
+        "messages": [{"device_id": phone.device, "payload": B64.encode([1u8; 8])},
+                     {"device_id": laptop.device, "payload": B64.encode([1u8; 8])}]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(e["extra_devices"], json!([laptop.device]));
+    let (st, _) = call(&app, "GET", "/v1/messages", Some(&laptop.token), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "revoked device cannot fetch");
+    db.drop_db().await;
+}
+
+/// Request validation and authentication on the delivery API.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s04_delivery_rules() {
+    let db = TestDb::new().await;
+    let app = app(&db);
+    let alice = user(&db, "alice").await;
+    let bob = user(&db, "bob").await;
+    let ok = |idem: &[u8]| {
+        json!({"recipient": bob.account, "idempotency_key": B64.encode(idem),
+        "messages": [{"device_id": bob.device, "payload": B64.encode([1u8; 8])}]})
+    };
+
+    let (st, _) = call(&app, "POST", "/v1/messages", None, Some(ok(&[1; 16]))).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = call(&app, "GET", "/v1/messages", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages/ack",
+        None,
+        Some(json!({"ids": [Uuid::new_v4()]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(ok(&[1; 8])),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "short idempotency key");
+    let mut empty = ok(&[2; 16]);
+    empty["messages"][0]["payload"] = json!("");
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(empty),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "empty payload");
+    let mut unknown = ok(&[3; 16]);
+    unknown["recipient"] = json!(Uuid::new_v4());
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(unknown),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let mut extra_field = ok(&[4; 16]);
+    extra_field["sender"] = json!(alice.account);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(extra_field),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "unknown fields are refused");
+    let many: Vec<Value> = (0..17)
+        .map(|_| json!({"device_id": Uuid::new_v4(), "payload": "AQ"}))
+        .collect();
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(json!({
+        "recipient": bob.account, "idempotency_key": B64.encode([5u8; 16]), "messages": many})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "too many devices");
+
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(ok(&[6; 16])),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    // Alice cannot read or delete Bob's envelope.
+    let (_, m) = call(&app, "GET", "/v1/messages", Some(&alice.token), None).await;
+    assert_eq!(m["messages"], json!([]));
+    let (_, bm) = call(&app, "GET", "/v1/messages", Some(&bob.token), None).await;
+    let id = bm["messages"][0]["id"].clone();
+    let (_, a) = call(
+        &app,
+        "POST",
+        "/v1/messages/ack",
+        Some(&alice.token),
+        Some(json!({"ids": [id]})),
+    )
+    .await;
+    assert_eq!(a["acknowledged"], 0);
+    let (_, bm2) = call(&app, "GET", "/v1/messages", Some(&bob.token), None).await;
+    assert_eq!(bm2["messages"].as_array().map(Vec::len), Some(1));
     db.drop_db().await;
 }

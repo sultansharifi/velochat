@@ -57,13 +57,21 @@ cargo deny --locked check
    * a provider without NIST curves.
    `openmls_libcrux_crypto` 0.4 currently fails to build next to libsignal
    because of a `libcrux-ml-kem` feature/`rand` version clash.
-3. **`openmls_basic_credential` is not needed.** It also pulls in p256/p384.
+3. **libsignal needs a small device number.** `ProtocolAddress` takes a
+   device id in 1..=127, while the server names devices by UUID. The server
+   must assign each device a per-account number when it is linked, and the
+   bundle and envelope APIs must carry it. The s03 test maps them by hand.
+4. **Without sealed sender the recipient cannot tell who wrote.** The server
+   stores no sender (s03 checks this), so the sender must travel inside the
+   ciphertext. The next step is libsignal sealed sender: the server issues
+   short-lived sender certificates and the recipient verifies them.
+5. **`openmls_basic_credential` is not needed.** It also pulls in p256/p384.
    The spike uses a 20-line Ed25519 signer on `ed25519-dalek` instead.
 
 ## Not covered yet (Phase 2 work)
 
-* Multi-device fan-out (one session per recipient device).
-* Sealed sender.
+* Sealed sender and server-issued sender certificates.
+* Per-account device numbers for libsignal addresses.
 * Persistent encrypted client-side stores.
 * Prekey replenishment on the server.
 * The Flutter/FFI boundary.

@@ -50,6 +50,8 @@ pub struct Config {
     pub db_role: Option<String>,
     /// Role for the prekey directory pool (least privilege), e.g. `keys_svc`.
     pub keys_db_role: Option<String>,
+    /// Role for the message delivery pool (least privilege), e.g. `delivery_svc`.
+    pub delivery_db_role: Option<String>,
     /// WebAuthn relying party. Without it, passkey endpoints answer 503.
     pub webauthn: Option<WebauthnConfig>,
     /// Exact web origins allowed to call the API from a browser (CORS).
@@ -76,6 +78,7 @@ impl Default for Config {
             database_url: None,
             db_role: None,
             keys_db_role: None,
+            delivery_db_role: None,
             webauthn: None,
             allowed_origins: Vec::new(),
         }
@@ -135,6 +138,9 @@ impl Config {
         }
         if let Some(v) = get("VELOCHAT_KEYS_DB_ROLE") {
             cfg.keys_db_role = Some(parse_role("VELOCHAT_KEYS_DB_ROLE", v)?);
+        }
+        if let Some(v) = get("VELOCHAT_DELIVERY_DB_ROLE") {
+            cfg.delivery_db_role = Some(parse_role("VELOCHAT_DELIVERY_DB_ROLE", v)?);
         }
         match (get("VELOCHAT_RP_ID"), get("VELOCHAT_RP_ORIGIN")) {
             (None, None) => {}

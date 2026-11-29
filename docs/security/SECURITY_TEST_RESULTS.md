@@ -106,3 +106,10 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | `cargo test` server (unit + HTTP) / DB-backed | **26 + 13 / 7 passed** |
 | `v2/spikes/e2ee` `cargo test -- --ignored`: Bob uploads real libsignal prekeys over HTTP, Alice fetches his bundle and opens a PQXDH session, Bob decrypts; a server-swapped signed prekey is refused by the client; auth required, duplicate ids 409, limits and bad sizes 400 | **2 passed** (plus the 18 spike tests) |
 
+## v2 — Phase 2 message delivery, 2026-11-29
+| Check | Result |
+|---|---|
+| `db/tests/run.sh` (adds D01–D17 send rules: exact device set, missing/extra reported and nothing stored, revoked/deleted/unknown refused, idempotent retry, own other devices, size and queue bounds; R01–R05 fetch incl. expiry and revoked device; A01–A02 ack only own; X01–X06 isolation) | **147 passed** |
+| `cargo test` server (unit + HTTP) / DB-backed | **26 + 13 / 7 passed** |
+| `v2/spikes/e2ee` `cargo test -- --include-ignored`: s03 Alice encrypts with libsignal to Bob's phone and laptop through `POST /v1/messages`; each device fetches, decrypts and acks only its own envelope; the server holds ciphertext with no plaintext and no sender column; a retry is not duplicated; after unlinking, the laptop is reported extra and cannot fetch. s04 auth, validation, recipient 404, no cross-device read or ack | **22 passed** (s01–s04 + 18 spike tests) |
+| Not yet covered | sealed sender (recipient learns the sender only from the ciphertext), per-account libsignal device numbers, push notifications, WebSocket delivery |
