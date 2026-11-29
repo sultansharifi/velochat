@@ -78,7 +78,11 @@ impl SessionStore {
         Self { pool }
     }
 
-    fn pair() -> Result<TokenPair, StoreError> {
+    pub(crate) fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    pub(crate) fn pair() -> Result<TokenPair, StoreError> {
         Ok(TokenPair {
             access: tokens::mint()?,
             refresh: tokens::mint()?,

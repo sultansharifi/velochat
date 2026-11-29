@@ -22,6 +22,7 @@ use crate::config::Config;
 use crate::error::ApiError;
 use crate::rate_limit::RateLimiter;
 use crate::sessions::{SessionStore, StoreError};
+use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -29,6 +30,8 @@ pub struct AppState {
     pub limiter: Arc<RateLimiter>,
     /// `None` when no database is configured: session routes answer 503.
     pub sessions: Option<SessionStore>,
+    /// `None` when no relying party is configured: passkey routes answer 503.
+    pub webauthn: Option<Arc<Webauthn>>,
 }
 
 impl AppState {
@@ -46,10 +49,20 @@ impl AppState {
 
     pub fn with_sessions(config: Config, sessions: Option<SessionStore>) -> Self {
         let limiter = RateLimiter::per_minute(config.rate_limit_per_minute);
+        // Config validation already built this once, so failure is not
+        // expected; if it happens the passkey routes stay disabled (503).
+        let webauthn = config.webauthn.as_ref().and_then(|w| {
+            WebauthnBuilder::new(&w.rp_id, &w.rp_origin)
+                .and_then(|b| b.rp_name("Velochat").build())
+                .map(Arc::new)
+                .map_err(|_| tracing::error!("cannot build WebAuthn relying party"))
+                .ok()
+        });
         Self {
             config: Arc::new(config),
             limiter: Arc::new(limiter),
             sessions,
+            webauthn,
         }
     }
 }
@@ -146,6 +159,7 @@ pub fn router(state: AppState) -> Router {
     let mut app = Router::new()
         .route("/healthz", get(healthz))
         .merge(crate::session_api::routes())
+        .merge(crate::passkey_api::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(cfg.max_body_bytes))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(

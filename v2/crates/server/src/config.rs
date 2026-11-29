@@ -48,6 +48,16 @@ pub struct Config {
     pub database_url: Option<Secret>,
     /// Role to `SET ROLE` to after connecting (least privilege), e.g. `auth_svc`.
     pub db_role: Option<String>,
+    /// WebAuthn relying party. Without it, passkey endpoints answer 503.
+    pub webauthn: Option<WebauthnConfig>,
+}
+
+/// Relying party for passkeys: the domain passkeys are bound to, and the
+/// exact web origin the app is served from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebauthnConfig {
+    pub rp_id: String,
+    pub rp_origin: url::Url,
 }
 
 impl Default for Config {
@@ -60,6 +70,7 @@ impl Default for Config {
             trusted_proxies: Vec::new(),
             database_url: None,
             db_role: None,
+            webauthn: None,
         }
     }
 }
@@ -126,12 +137,51 @@ impl Config {
             }
             cfg.db_role = Some(v);
         }
+        match (get("VELOCHAT_RP_ID"), get("VELOCHAT_RP_ORIGIN")) {
+            (None, None) => {}
+            (Some(id), Some(origin)) => cfg.webauthn = Some(parse_webauthn(id, &origin)?),
+            _ => {
+                return Err(ConfigError::Invalid {
+                    name: "VELOCHAT_RP_ID",
+                    reason: "VELOCHAT_RP_ID and VELOCHAT_RP_ORIGIN must be set together".into(),
+                })
+            }
+        }
         Ok(cfg)
     }
 
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
     }
+}
+
+fn parse_webauthn(rp_id: String, origin: &str) -> Result<WebauthnConfig, ConfigError> {
+    let invalid = |reason: &str| ConfigError::Invalid {
+        name: "VELOCHAT_RP_ORIGIN",
+        reason: reason.into(),
+    };
+    let rp_origin = url::Url::parse(origin).map_err(|_| invalid("not a URL"))?;
+    let host = rp_origin
+        .host_str()
+        .ok_or_else(|| invalid("missing host"))?;
+    // Passkeys need a secure context: https, except plain http on localhost
+    // for development and tests.
+    let secure = rp_origin.scheme() == "https"
+        || (rp_origin.scheme() == "http" && (host == "localhost" || host == "127.0.0.1"));
+    if !secure {
+        return Err(invalid("must be https (http only for localhost)"));
+    }
+    if rp_origin.path() != "/" || rp_origin.query().is_some() {
+        return Err(invalid("must be an origin without path or query"));
+    }
+    // The builder checks that the RP ID is the origin host or a parent domain.
+    webauthn_rs::WebauthnBuilder::new(&rp_id, &rp_origin)
+        .and_then(|b| b.build())
+        .map_err(|_| ConfigError::Invalid {
+            name: "VELOCHAT_RP_ID",
+            reason: "must be the origin's host or a parent domain of it".into(),
+        })?;
+    Ok(WebauthnConfig { rp_id, rp_origin })
 }
 
 fn parse_in_range<T>(name: &'static str, raw: &str, min: T, max: T) -> Result<T, ConfigError>
@@ -186,6 +236,35 @@ mod tests {
             "127.0.0.1, not-an-ip",
         )]));
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn webauthn_config_is_validated() {
+        let ok = Config::from_lookup(lookup(&[
+            ("VELOCHAT_RP_ID", "chat.example.org"),
+            ("VELOCHAT_RP_ORIGIN", "https://chat.example.org"),
+        ]))
+        .unwrap();
+        assert_eq!(ok.webauthn.unwrap().rp_id, "chat.example.org");
+        let local = Config::from_lookup(lookup(&[
+            ("VELOCHAT_RP_ID", "localhost"),
+            ("VELOCHAT_RP_ORIGIN", "http://localhost:8080"),
+        ]));
+        assert!(local.is_ok());
+        for (id, origin) in [
+            ("chat.example.org", "http://chat.example.org"),
+            ("evil.org", "https://chat.example.org"),
+            ("chat.example.org", "https://chat.example.org/app"),
+            ("chat.example.org", "not a url"),
+        ] {
+            let bad = Config::from_lookup(lookup(&[
+                ("VELOCHAT_RP_ID", id),
+                ("VELOCHAT_RP_ORIGIN", origin),
+            ]));
+            assert!(bad.is_err(), "{id} {origin} should be rejected");
+        }
+        let half = Config::from_lookup(lookup(&[("VELOCHAT_RP_ID", "localhost")]));
+        assert!(half.is_err());
     }
 
     #[test]

@@ -22,7 +22,7 @@ No requirement is "Implemented" or "Verified" yet. Standards references are chap
 | SR-K03 | User message keys and server keys strictly separate | ASVS V11 | 1 | Architecture review | Designed |
 | SR-K04 | Prekey rotation (signed prekey ≤ 30 d), one-time prekey replenishment | — | 2 | Tests | Designed |
 | **AuthN / sessions** |||||
-| SR-A01 | Passkeys (WebAuthn) as primary login; no SMS-only path | ASVS V6; NIST 800-63B | 1 | Integration tests | Designed |
+| SR-A01 | Passkeys (WebAuthn) as primary login; no SMS-only path | ASVS V6; NIST 800-63B | 1 | Integration tests | **Implemented in v2** (migration 0004 + `passkey_api`: webauthn-rs 0.6, user verification required, server-side single-use ceremonies; no password, SMS or email path exists). End-to-end test with a Chromium virtual authenticator passes |
 | SR-A02 | Registration lock with attempt limits | ASVS V6 | 1 | Brute-force test | Designed |
 | SR-A03 | Access token ≤ 15 min; refresh rotation + reuse detection; device-bound | ASVS V7 | 1 | Replay test | **Partly implemented** (v2 migration 0002 + session API: 15-min opaque tokens, hashed at rest, rotation, reuse revokes family; replay tests pass). Device-key proof-of-possession on refresh added in migration 0003 (Ed25519 `verify_strict`, ±120 s timestamp, fails closed without a key) |
 | SR-A04 | Uniform responses for existing/non-existing accounts | ASVS V6; API2 | 1 | Enumeration test | Designed |

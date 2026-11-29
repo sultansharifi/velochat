@@ -19,6 +19,7 @@ pub enum ApiError {
     Internal,
     BadRequest,
     Unauthorized,
+    Conflict,
     Unavailable,
 }
 
@@ -32,6 +33,7 @@ impl ApiError {
             ApiError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             ApiError::BadRequest => StatusCode::BAD_REQUEST,
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
+            ApiError::Conflict => StatusCode::CONFLICT,
             ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -45,6 +47,7 @@ impl ApiError {
             ApiError::Internal => "internal_error",
             ApiError::BadRequest => "bad_request",
             ApiError::Unauthorized => "invalid_token",
+            ApiError::Conflict => "username_taken",
             ApiError::Unavailable => "unavailable",
         }
     }

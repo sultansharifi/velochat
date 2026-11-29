@@ -22,6 +22,8 @@ allow = [
   "ISC",
   "Unicode-3.0",
   "Zlib",
+  # File-level copyleft, compatible with AGPL-3.0 (webauthn-rs).
+  "MPL-2.0",
 ]
 confidence-threshold = 0.9
 

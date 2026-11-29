@@ -206,3 +206,25 @@ async fn malformed_refresh_body_is_400_not_500() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn passkey_routes_are_unavailable_without_configuration() {
+    for path in [
+        "/v1/register/start",
+        "/v1/register/finish",
+        "/v1/login/start",
+        "/v1/login/finish",
+    ] {
+        let res = app_with(Config::default())
+            .oneshot(req(
+                "POST",
+                path,
+                Body::from(r#"{"username":"alice"}"#),
+                [10, 0, 0, 9],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+        assert_eq!(json(res).await["error"], "unavailable");
+    }
+}
