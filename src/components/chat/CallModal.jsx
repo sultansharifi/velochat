@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
-import { ICE_SERVERS } from '@/lib/iceServers';
+import { getIceServers } from '@/lib/iceServers';
 import {
   getCallMedia, addLocalTracks, waitForIceGathering, attachRemoteStream, CONNECTION_FAILED_MESSAGE,
   collectRemoteTrack, canShareScreen, startScreenShare, stopScreenShare, keepLocalMediaAlive,
@@ -84,7 +84,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
     if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
     setStep('connection setup');
-    const pc = new RTCPeerConnection(ICE_SERVERS);
+    const pc = new RTCPeerConnection(await getIceServers());
     pcRef.current = pc;
     addLocalTracks(pc, stream, type, { receiveMissing: true });
 
