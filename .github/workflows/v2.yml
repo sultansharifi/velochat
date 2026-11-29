@@ -102,3 +102,27 @@ jobs:
             -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             caddy:2.11.9 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
+  e2ee-spike:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: v2/spikes/e2ee
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Toolchain and protoc
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - name: libsignal (1:1) and OpenMLS (groups) security tests
+        run: cargo test --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: cargo-deny
+        run: |
+          cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
+          cargo deny --locked check
+
