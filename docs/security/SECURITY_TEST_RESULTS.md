@@ -81,3 +81,13 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | `db/tests/run.sh` (adds W01–W28: atomic sign-up, duplicate/invalid username, key material and size limits, sign-in on new device, other account's passkey refused, single-use/expiring/kind-bound ceremonies, purge, privilege isolation) | **93 passed** |
 | `tests/e2e/run.sh`: Chromium virtual authenticator (CTAP2, user verification) → real server → throwaway PostgreSQL as `auth_svc` | **17 passed** (E01–E17: sign-up, whoami, replayed sign-up and sign-in ceremonies refused, taken/invalid username, malformed device key, refresh signed by device key, refresh with other key refused, sign-in on second device, cross-device key refused, unknown user generic 401, another account's passkey cannot answer the challenge, logout of one device leaves the other) |
 | `cargo deny --locked check` (adds webauthn-rs 0.6.2, MPL-2.0 allowed; no OpenSSL) | ok |
+
+## v2 — CORS allow-list and edge config, 2026-11-29
+| Check | Result |
+|---|---|
+| fmt / clippy `-D warnings` | Pass |
+| `cargo test` unit (adds origin validation: no `*`, `null`, http on non-localhost, paths or credentials) | **26 passed** |
+| HTTP tests (adds: preflight allowed only for the configured origin, no credentials mode, no CORS headers when none configured, `x-request-id` exposed) | **13 passed** |
+| `tests/e2e/run.sh` (adds E18 allowed origin calls the API cross-origin with a bearer token, E19 another site cannot read responses) | **19 passed** |
+| `caddy validate` of `deploy/Caddyfile` | runs in CI (`edge` job, caddy 2.11.9) |
+

@@ -32,6 +32,7 @@ VELOCHAT_DB_ROLE=auth_svc \
 VELOCHAT_TRUSTED_PROXIES=127.0.0.1 \
 VELOCHAT_RP_ID=localhost \
 VELOCHAT_RP_ORIGIN="http://localhost:$web_port" \
+VELOCHAT_ALLOWED_ORIGINS="http://localhost:$web_port" \
 RUST_LOG=warn \
   "$v2/target/debug/velochat-server" &
 server_pid=$!
