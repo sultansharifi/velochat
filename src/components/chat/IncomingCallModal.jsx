@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { client } from '@/api/client';
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff, MonitorUp, MonitorX } from 'lucide-react';
-import { ICE_SERVERS } from '@/lib/iceServers';
+import { getIceServers } from '@/lib/iceServers';
 import {
   getCallMedia, addLocalTracks, attachRemoteStream, CONNECTION_FAILED_MESSAGE,
   allowVideoSending, collectRemoteTrack, canShareScreen, startScreenShare, stopScreenShare,
@@ -109,7 +109,7 @@ export default function IncomingCallModal({ signal, onClose }) {
       if (localVideoRef.current) localVideoRef.current.srcObject = stream;
 
       step = 'connection setup';
-      const pc = new RTCPeerConnection(ICE_SERVERS);
+      const pc = new RTCPeerConnection(await getIceServers());
       pcRef.current = pc;
 
       pc.ontrack = (e) => {
