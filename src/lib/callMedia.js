@@ -124,7 +124,12 @@ export async function stopScreenShare(pc, screenTrack, localStream) {
 // while the page is in the background. When the page is visible again,
 // replace any ended local track with a fresh one so the call carries on.
 // Returns a function that stops watching.
-export function keepLocalMediaAlive(pc, localStreamRef, { isSharing, onChange } = {}) {
+/**
+ * @param {RTCPeerConnection} pc
+ * @param {{ current: MediaStream | null }} localStreamRef
+ * @param {{ isSharing?: () => boolean, onChange?: () => void }} [options]
+ */
+export function keepLocalMediaAlive(pc, localStreamRef, { isSharing = undefined, onChange = undefined } = {}) {
   let busy = false;
   const recover = async () => {
     if (busy || document.visibilityState !== 'visible') return;
