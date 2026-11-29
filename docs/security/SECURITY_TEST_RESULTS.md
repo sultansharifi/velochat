@@ -71,3 +71,13 @@ Design note: a bad signature on a valid token is audited but does not revoke the
 holding only a stolen token cannot log the real user out. Not done: device registration endpoint
 (passkey flow) that sets the key; key rotation.
 
+## v2 — passkey sign-up/sign-in and device registration (SR-A01), 2026-11-29
+| Check | Result |
+|---|---|
+| fmt / clippy `-D warnings` | Pass |
+| `cargo test` unit (adds RP config validation, username rule) | **25 passed** |
+| HTTP tests without DB (adds: passkey routes answer 503 when not configured) | **10 passed** |
+| DB-backed session tests as `auth_svc` | **7 passed** |
+| `db/tests/run.sh` (adds W01–W28: atomic sign-up, duplicate/invalid username, key material and size limits, sign-in on new device, other account's passkey refused, single-use/expiring/kind-bound ceremonies, purge, privilege isolation) | **93 passed** |
+| `tests/e2e/run.sh`: Chromium virtual authenticator (CTAP2, user verification) → real server → throwaway PostgreSQL as `auth_svc` | **17 passed** (E01–E17: sign-up, whoami, replayed sign-up and sign-in ceremonies refused, taken/invalid username, malformed device key, refresh signed by device key, refresh with other key refused, sign-in on second device, cross-device key refused, unknown user generic 401, another account's passkey cannot answer the challenge, logout of one device leaves the other) |
+| `cargo deny --locked check` (adds webauthn-rs 0.6.2, MPL-2.0 allowed; no OpenSSL) | ok |

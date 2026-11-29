@@ -33,3 +33,5 @@ dist-ssr
 base44/.app.jsonc
 supabase/.branches
 supabase/.temp
+v2/tests/e2e/node_modules/
+v2/tests/e2e/package-lock.json

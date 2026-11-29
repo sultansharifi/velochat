@@ -32,6 +32,11 @@ async fn main() {
     if state.sessions.is_none() {
         tracing::warn!("VELOCHAT_DATABASE_URL not set: session endpoints will answer 503");
     }
+    if state.webauthn.is_none() {
+        tracing::warn!(
+            "VELOCHAT_RP_ID/VELOCHAT_RP_ORIGIN not set: passkey endpoints will answer 503"
+        );
+    }
     let app = router(state);
 
     let listener = match tokio::net::TcpListener::bind(bind).await {

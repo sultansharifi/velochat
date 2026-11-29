@@ -5,8 +5,8 @@
 //! * `POST /v1/session/logout`   end this device's session
 //! * `POST /v1/session/logout-all` end every session of the account
 //!
-//! There is deliberately no endpoint that issues a first session yet: that
-//! is the passkey login flow, which comes next. All token failures give the
+//! First sessions are issued only by the passkey flow (`passkey_api`).
+//! All token failures give the
 //! same `401 invalid_token`, so a client cannot tell "unknown" from
 //! "expired", "revoked" or "replayed".
 
@@ -44,7 +44,7 @@ struct RefreshRequest {
 }
 
 #[derive(Serialize)]
-struct TokenResponse {
+pub(crate) struct TokenResponse {
     access_token: String,
     refresh_token: String,
     token_type: &'static str,
@@ -68,7 +68,7 @@ struct WhoAmI {
     device_id: Uuid,
 }
 
-fn store(state: &AppState) -> Result<&SessionStore, ApiError> {
+pub(crate) fn store(state: &AppState) -> Result<&SessionStore, ApiError> {
     state.sessions.as_ref().ok_or(ApiError::Unavailable)
 }
 
