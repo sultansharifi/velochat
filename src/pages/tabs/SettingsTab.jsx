@@ -11,6 +11,7 @@ import {
   Database, Palette, Zap, Globe, ChevronRight, LogOut, Camera, Loader2
 } from 'lucide-react';
 import { MediaImg } from '@/lib/media';
+import AppIconPicker from '@/components/settings/AppIconPicker';
 
 export default function SettingsTab({ currentUser }) {
   const navigate = useNavigate();
@@ -176,6 +177,8 @@ export default function SettingsTab({ currentUser }) {
           </button>
         </div>
       </div>
+
+      <AppIconPicker />
 
       {/* Privacy */}
       <div className="bg-card border-b border-border mt-2">
