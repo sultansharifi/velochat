@@ -64,24 +64,44 @@ impl DeliveryStore {
             .bind(idempotency)
             .fetch_one(&self.pool)
             .await;
+        outcome(res)
+    }
+
+    /// Send proving only knowledge of the recipient's unidentified access
+    /// key (its SHA-256 is compared). `SenderInactive` here means "denied".
+    pub async fn send_unidentified(
+        &self,
+        recipient: Uuid,
+        access_key_hash: &[u8],
+        devices: &[Uuid],
+        payloads: &[Vec<u8>],
+        idempotency: &[u8],
+    ) -> Result<(), SendError> {
+        let res = sqlx::query(
+            "select missing, extra from delivery.send_unidentified($1, $2, $3, $4, $5)",
+        )
+        .bind(recipient)
+        .bind(access_key_hash)
+        .bind(devices)
+        .bind(payloads)
+        .bind(idempotency)
+        .fetch_one(&self.pool)
+        .await;
+        outcome(res)
+    }
+
+    /// Set the caller's account access key hash. Returns false if the
+    /// device is no longer active.
+    pub async fn set_access_key(&self, device: Uuid, hash: &[u8]) -> Result<bool, StoreError> {
+        let res = sqlx::query("select delivery.set_access_key($1, $2)")
+            .bind(device)
+            .bind(hash)
+            .execute(&self.pool)
+            .await;
         match res {
-            Ok(row) => {
-                let missing: Vec<Uuid> = row.try_get(0).map_err(StoreError::from)?;
-                let extra: Vec<Uuid> = row.try_get(1).map_err(StoreError::from)?;
-                if missing.is_empty() && extra.is_empty() {
-                    Ok(())
-                } else {
-                    Err(SendError::Mismatch { missing, extra })
-                }
-            }
-            Err(sqlx::Error::Database(e)) => match e.code().as_deref() {
-                Some("28000") => Err(SendError::SenderInactive),
-                Some("P0002") => Err(SendError::NoRecipient),
-                Some("54000") => Err(SendError::QueueFull),
-                Some("23514") | Some("22023") => Err(SendError::Invalid),
-                _ => Err(StoreError::from(sqlx::Error::Database(e)).into()),
-            },
-            Err(e) => Err(StoreError::from(e).into()),
+            Ok(_) => Ok(true),
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("28000") => Ok(false),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -113,5 +133,27 @@ impl DeliveryStore {
             .fetch_one(&self.pool)
             .await?;
         Ok(row.try_get(0)?)
+    }
+}
+
+fn outcome(res: Result<sqlx::postgres::PgRow, sqlx::Error>) -> Result<(), SendError> {
+    match res {
+        Ok(row) => {
+            let missing: Vec<Uuid> = row.try_get(0).map_err(StoreError::from)?;
+            let extra: Vec<Uuid> = row.try_get(1).map_err(StoreError::from)?;
+            if missing.is_empty() && extra.is_empty() {
+                Ok(())
+            } else {
+                Err(SendError::Mismatch { missing, extra })
+            }
+        }
+        Err(sqlx::Error::Database(e)) => match e.code().as_deref() {
+            Some("28000") => Err(SendError::SenderInactive),
+            Some("P0002") => Err(SendError::NoRecipient),
+            Some("54000") => Err(SendError::QueueFull),
+            Some("23514") | Some("22023") => Err(SendError::Invalid),
+            _ => Err(StoreError::from(sqlx::Error::Database(e)).into()),
+        },
+        Err(e) => Err(StoreError::from(e).into()),
     }
 }
