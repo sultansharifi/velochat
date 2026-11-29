@@ -16,6 +16,7 @@ pub mod delivery_api;
 pub mod error;
 pub mod keys;
 pub mod keys_api;
+pub mod mls_api;
 pub mod passkey_api;
 pub mod passkeys;
 pub mod pop;

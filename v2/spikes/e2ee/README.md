@@ -73,6 +73,8 @@ cargo deny --locked check
 
 ## Not covered yet (Phase 2 work)
 
+* A group fan-out endpoint (today the sender posts one envelope set per
+  member account) and server-side ordering of commits.
 * Deriving the access key from a libsignal/zkgroup profile key and sharing
   profile keys between contacts (s06 uses a random 16-byte key).
 * Network-level metadata: the server still sees the sender's IP address.
