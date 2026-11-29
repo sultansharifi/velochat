@@ -3,6 +3,8 @@
 //! * `PUT /v1/keys`                      upload this device's public prekeys
 //! * `GET /v1/keys/count`                remaining one-time prekeys
 //! * `GET /v1/keys/bundles/{account_id}` one bundle per active device
+//! * `GET /v1/certificate/sender`        sealed-sender certificate for
+//!   this device, valid 24 hours
 //!
 //! All routes need a bearer access token. Every key is base64url (no
 //! padding). Prekey signatures are verified by the fetching client, which
@@ -33,6 +35,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/keys", put(upload))
         .route("/v1/keys/count", get(count))
         .route("/v1/keys/bundles/{account_id}", get(bundles))
+        .route("/v1/certificate/sender", get(sender_certificate))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -70,6 +73,7 @@ struct Counts {
 #[derive(Serialize)]
 struct BundleJson {
     device_id: Uuid,
+    device_number: i16,
     registration_id: i32,
     identity_key: String,
     signed_prekey: SignedKeyJson,
@@ -195,6 +199,7 @@ async fn bundles(
         .into_iter()
         .map(|b| BundleJson {
             device_id: b.device_id,
+            device_number: b.device_number,
             registration_id: b.registration_id,
             identity_key: enc(&b.identity_key),
             signed_prekey: signed_json(b.signed_prekey),
@@ -208,5 +213,41 @@ async fn bundles(
     Ok(Json(BundlesResponse {
         account_id,
         devices,
+    }))
+}
+
+#[derive(Serialize)]
+struct SenderCertJson {
+    certificate: String,
+    /// Unix milliseconds.
+    expires_at: u64,
+}
+
+async fn sender_certificate(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<SenderCertJson>, ApiError> {
+    let store = keys(&state)?;
+    let issuer = state.sender_certs.as_ref().ok_or(ApiError::Unavailable)?;
+    let p = principal(&state, &headers).await?;
+    let (account, number, ik) = store
+        .sender_identity(p.device_id)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "sender identity lookup failed");
+            ApiError::Internal
+        })?
+        .ok_or(ApiError::Unauthorized)?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .map_err(|_| ApiError::Internal)?;
+    let (cert, expires_at) = issuer.issue(account, number, &ik, now_ms).map_err(|e| {
+        tracing::error!(error = %e, "sender certificate failed");
+        ApiError::Internal
+    })?;
+    Ok(Json(SenderCertJson {
+        certificate: enc(&cert),
+        expires_at,
     }))
 }

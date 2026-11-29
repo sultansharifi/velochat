@@ -26,7 +26,7 @@ use sqlx::{Connection, PgConnection};
 use tower::ServiceExt;
 use uuid::Uuid;
 use velochat_server::app::{router, AppState};
-use velochat_server::config::{Config, Secret};
+use velochat_server::config::{Config, Secret, SenderCertConfig};
 use velochat_server::sessions::SessionStore;
 
 struct TestDb {
@@ -131,7 +131,27 @@ async fn device(db: &TestDb, account: Uuid, n: u8) -> User {
 }
 
 fn app(db: &TestDb) -> axum::Router {
+    app_with(db, None)
+}
+
+/// Trust root (kept by the test, as the apps would pin its public half)
+/// and the server's sealed-sender configuration signed by it.
+fn sealed_sender_material() -> (KeyPair, SenderCertConfig) {
+    let mut r = OsRng.unwrap_err();
+    let root = KeyPair::generate(&mut r);
+    let server = KeyPair::generate(&mut r);
+    let cert =
+        ServerCertificate::new(7, server.public_key, &root.private_key, &mut r).expect("cert");
+    let cfg = SenderCertConfig {
+        server_certificate: cert.serialized().expect("ser").to_vec(),
+        signing_key: Secret::new(B64.encode(server.private_key.serialize())),
+    };
+    (root, cfg)
+}
+
+fn app_with(db: &TestDb, sender_cert: Option<SenderCertConfig>) -> axum::Router {
     let cfg = Config {
+        sender_cert,
         database_url: Some(Secret::new(db.url.clone())),
         db_role: Some("auth_svc".into()),
         keys_db_role: Some("keys_svc".into()),
@@ -775,5 +795,311 @@ async fn s04_delivery_rules() {
     assert_eq!(a["acknowledged"], 0);
     let (_, bm2) = call(&app, "GET", "/v1/messages", Some(&bob.token), None).await;
     assert_eq!(bm2["messages"].as_array().map(Vec::len), Some(1));
+    db.drop_db().await;
+}
+
+/// Sealed sender through the real server: Alice gets a sender certificate
+/// from `GET /v1/certificate/sender`, seals a message to both of Bob's
+/// devices, and each device learns it came from Alice (account and device
+/// number) only after decrypting. The stored envelope carries neither
+/// Alice's account id nor her identity key, which an unsealed libsignal
+/// first message does carry in clear.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s05_sealed_sender_end_to_end() {
+    let db = TestDb::new().await;
+    let (root, ss) = sealed_sender_material();
+    let app = app_with(&db, Some(ss));
+    let mut alice = user(&db, "alice").await;
+    let mut phone = user(&db, "bob").await;
+    let mut laptop = device(&db, phone.account, 2).await;
+    let mut eve = user(&db, "eve").await;
+    for d in [&mut phone, &mut laptop] {
+        let up = make_prekeys(d, 2, 2).await;
+        let (st, _) = call(&app, "PUT", "/v1/keys", Some(&d.token.clone()), Some(up)).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+    }
+    let now = SystemTime::now();
+    let now_ts = Timestamp::from_epoch_millis(
+        now.duration_since(SystemTime::UNIX_EPOCH)
+            .expect("time")
+            .as_millis() as u64,
+    );
+
+    // The certificate names Alice's account and device number and is signed
+    // through the trust root.
+    let (st, _) = call(&app, "GET", "/v1/certificate/sender", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, c) = call(
+        &app,
+        "GET",
+        "/v1/certificate/sender",
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let cert = SenderCertificate::deserialize(&d(&c["certificate"])).expect("cert");
+    assert!(cert.validate(&root.public_key, now_ts).expect("validate"));
+    assert_eq!(cert.sender_uuid().expect("uuid"), alice.account.to_string());
+    assert_eq!(
+        cert.sender_device_id().expect("dev"),
+        DeviceId::new(1).expect("id")
+    );
+    assert_eq!(
+        cert.key().expect("key").serialize(),
+        alice
+            .store
+            .get_identity_key_pair()
+            .await
+            .expect("ik")
+            .public_key()
+            .serialize()
+    );
+    let expires = c["expires_at"].as_u64().expect("exp");
+    assert!(!cert
+        .validate(&root.public_key, Timestamp::from_epoch_millis(expires + 1))
+        .expect("validate"));
+
+    // Bundles carry the libsignal device numbers the server assigned.
+    let (_, b) = call(
+        &app,
+        "GET",
+        &format!("/v1/keys/bundles/{}", phone.account),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    let text = "sealed: vault 9931";
+    let mut out = Vec::new();
+    let mut r = OsRng.unwrap_err();
+    for dev in b["devices"].as_array().expect("devices") {
+        let n = dev["device_number"].as_u64().expect("n") as u8;
+        let id: Uuid = dev["device_id"]
+            .as_str()
+            .expect("id")
+            .parse()
+            .expect("uuid");
+        assert_eq!(n, if id == phone.device { 1 } else { 2 });
+        let to = ProtocolAddress::new(phone.account.to_string(), DeviceId::new(n).expect("id"));
+        initiate_session(
+            &to,
+            &alice.addr,
+            &mut alice.store.session_store,
+            &mut alice.store.identity_store,
+            &bundle_from(dev, n),
+            now,
+            &mut r,
+        )
+        .await
+        .expect("session");
+        let sealed = sealed_sender_encrypt(
+            &to,
+            &cert,
+            text.as_bytes(),
+            &mut alice.store.session_store,
+            &mut alice.store.identity_store,
+            now,
+            &mut r,
+        )
+        .await
+        .expect("seal");
+        out.push(json!({"device_id": id, "payload": B64.encode(&sealed)}));
+    }
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(json!({
+        "recipient": phone.account, "idempotency_key": B64.encode([9u8; 16]), "messages": out})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+
+    // The server holds no sender: not the account id, not the identity key.
+    let alice_ik = alice
+        .store
+        .get_identity_key_pair()
+        .await
+        .expect("ik")
+        .public_key()
+        .serialize();
+    let mut c2 = PgConnection::connect(&db.url).await.expect("connect");
+    let stored: Vec<Vec<u8>> = sqlx::query_scalar("select payload from delivery.envelopes")
+        .fetch_all(&mut c2)
+        .await
+        .expect("rows");
+    assert_eq!(stored.len(), 2);
+    let has = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).any(|w| w == needle);
+    for p in &stored {
+        assert!(!has(p, b"9931"), "plaintext on server");
+        assert!(
+            !has(p, alice.account.to_string().as_bytes()),
+            "sender account on server"
+        );
+        assert!(!has(p, &alice_ik), "sender identity key on server");
+    }
+    // For contrast: an unsealed first message exposes the sender's identity key.
+    let mut carol = user(&db, "carol").await;
+    let to = ProtocolAddress::new(phone.account.to_string(), DeviceId::new(1).expect("id"));
+    let (_, b3) = call(
+        &app,
+        "GET",
+        &format!("/v1/keys/bundles/{}", phone.account),
+        Some(&carol.token),
+        None,
+    )
+    .await;
+    initiate_session(
+        &to,
+        &carol.addr,
+        &mut carol.store.session_store,
+        &mut carol.store.identity_store,
+        &bundle_from(&b3["devices"][0], 1),
+        now,
+        &mut r,
+    )
+    .await
+    .expect("session");
+    let plain = send(&mut carol, &to, "hi").await;
+    let carol_ik = carol
+        .store
+        .get_identity_key_pair()
+        .await
+        .expect("ik")
+        .public_key()
+        .serialize();
+    assert!(
+        has(plain.serialize(), &carol_ik),
+        "unsealed message should expose the sender key"
+    );
+
+    // Eve signs her own certificate claiming to be Alice: refused.
+    let (fake_root, _) = sealed_sender_material();
+    let eve_server = KeyPair::generate(&mut r);
+    let eve_scert =
+        ServerCertificate::new(7, eve_server.public_key, &fake_root.private_key, &mut r)
+            .expect("cert");
+    let eve_ik = eve.store.get_identity_key_pair().await.expect("ik");
+    let forged = SenderCertificate::new(
+        alice.account.to_string(),
+        None,
+        *eve_ik.public_key(),
+        DeviceId::new(1).expect("id"),
+        Timestamp::from_epoch_millis(expires),
+        eve_scert,
+        &eve_server.private_key,
+        &mut r,
+    )
+    .expect("forged");
+    let (_, b4) = call(
+        &app,
+        "GET",
+        &format!("/v1/keys/bundles/{}", phone.account),
+        Some(&eve.token),
+        None,
+    )
+    .await;
+    initiate_session(
+        &to,
+        &eve.addr,
+        &mut eve.store.session_store,
+        &mut eve.store.identity_store,
+        &bundle_from(&b4["devices"][0], 1),
+        now,
+        &mut r,
+    )
+    .await
+    .expect("session");
+    let eve_msg = sealed_sender_encrypt(
+        &to,
+        &forged,
+        b"from alice, honest",
+        &mut eve.store.session_store,
+        &mut eve.store.identity_store,
+        now,
+        &mut r,
+    )
+    .await
+    .expect("seal");
+
+    // Each of Bob's devices opens its envelope and learns the sender.
+    for (dv, n) in [(&mut phone, 1u8), (&mut laptop, 2u8)] {
+        let (_, m) = call(&app, "GET", "/v1/messages", Some(&dv.token.clone()), None).await;
+        let wire = B64
+            .decode(m["messages"][0]["payload"].as_str().expect("p"))
+            .expect("b64");
+        let local = dv.account.to_string();
+        let did = DeviceId::new(n).expect("id");
+        // Wrong trust root or an expired certificate: refused.
+        for (rt, ts) in [
+            (&fake_root.public_key, now_ts),
+            (&root.public_key, Timestamp::from_epoch_millis(expires + 1)),
+        ] {
+            let res = sealed_sender_decrypt(
+                &wire,
+                rt,
+                ts,
+                None,
+                local.clone(),
+                did,
+                &mut dv.store.identity_store,
+                &mut dv.store.session_store,
+                &mut dv.store.pre_key_store,
+                &dv.store.signed_pre_key_store,
+                &mut dv.store.kyber_pre_key_store,
+            )
+            .await;
+            assert!(res.is_err(), "certificate check bypassed");
+        }
+        let res = sealed_sender_decrypt(
+            &wire,
+            &root.public_key,
+            now_ts,
+            None,
+            local.clone(),
+            did,
+            &mut dv.store.identity_store,
+            &mut dv.store.session_store,
+            &mut dv.store.pre_key_store,
+            &dv.store.signed_pre_key_store,
+            &mut dv.store.kyber_pre_key_store,
+        )
+        .await
+        .expect("open");
+        assert_eq!(res.sender_uuid, alice.account.to_string());
+        assert_eq!(res.device_id, DeviceId::new(1).expect("id"));
+        assert_eq!(res.message, text.as_bytes());
+        if n == 1 {
+            let res = sealed_sender_decrypt(
+                &eve_msg,
+                &root.public_key,
+                now_ts,
+                None,
+                local,
+                did,
+                &mut dv.store.identity_store,
+                &mut dv.store.session_store,
+                &mut dv.store.pre_key_store,
+                &dv.store.signed_pre_key_store,
+                &mut dv.store.kyber_pre_key_store,
+            )
+            .await;
+            assert!(res.is_err(), "forged sender certificate accepted");
+        }
+    }
+
+    // A server without sealed-sender keys does not issue certificates.
+    let plain_app = app_with(&db, None);
+    let (st, _) = call(
+        &plain_app,
+        "GET",
+        "/v1/certificate/sender",
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
     db.drop_db().await;
 }

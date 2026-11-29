@@ -36,6 +36,8 @@ pub struct Upload {
 
 pub struct DeviceBundle {
     pub device_id: Uuid,
+    /// libsignal device id (1..=127) within the account.
+    pub device_number: i16,
     pub identity_key: Vec<u8>,
     pub registration_id: i32,
     pub signed_prekey: SignedKey,
@@ -116,8 +118,9 @@ impl KeyStore {
 
     pub async fn fetch_bundles(&self, account: Uuid) -> Result<Vec<DeviceBundle>, StoreError> {
         let rows = sqlx::query(
-            "select device_id, identity_key, registration_id, spk_id, spk, spk_sig, \
-             kem_id, kem, kem_sig, otp_id, otp from keys.fetch_bundles($1)",
+            "select b.device_id, b.identity_key, b.registration_id, b.spk_id, b.spk, b.spk_sig, \
+             b.kem_id, b.kem, b.kem_sig, b.otp_id, b.otp, d.device_number \
+             from keys.fetch_bundles($1) b join devices.devices d on d.id = b.device_id",
         )
         .bind(account)
         .fetch_all(&self.pool)
@@ -128,6 +131,7 @@ impl KeyStore {
                 let otp: Option<Vec<u8>> = r.try_get(10)?;
                 Ok(DeviceBundle {
                     device_id: r.try_get(0)?,
+                    device_number: r.try_get(11)?,
                     identity_key: r.try_get(1)?,
                     registration_id: r.try_get(2)?,
                     signed_prekey: SignedKey {
@@ -146,6 +150,24 @@ impl KeyStore {
                 })
             })
             .collect()
+    }
+
+    /// (account, device number, identity key) of an active device, for a
+    /// sender certificate.
+    pub async fn sender_identity(
+        &self,
+        device: Uuid,
+    ) -> Result<Option<(Uuid, i16, Vec<u8>)>, StoreError> {
+        let row = sqlx::query(
+            "select account_id, device_number, identity_key from devices.devices \
+             where id = $1 and revoked_at is null",
+        )
+        .bind(device)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|r| Ok((r.try_get(0)?, r.try_get(1)?, r.try_get(2)?)))
+            .transpose()
+            .map_err(|e: sqlx::Error| StoreError::from(e))
     }
 }
 

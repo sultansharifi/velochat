@@ -3,6 +3,8 @@
 //! Secrets are never accepted on the command line and never printed: types
 //! that may later hold secrets implement `Debug` manually.
 
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
@@ -52,11 +54,22 @@ pub struct Config {
     pub keys_db_role: Option<String>,
     /// Role for the message delivery pool (least privilege), e.g. `delivery_svc`.
     pub delivery_db_role: Option<String>,
+    /// Sealed-sender signing material. Without it, the sender certificate
+    /// endpoint answers 503.
+    pub sender_cert: Option<SenderCertConfig>,
     /// WebAuthn relying party. Without it, passkey endpoints answer 503.
     pub webauthn: Option<WebauthnConfig>,
     /// Exact web origins allowed to call the API from a browser (CORS).
     /// Empty means no cross-origin access. Wildcards are never accepted.
     pub allowed_origins: Vec<url::Url>,
+}
+
+/// Server certificate (signed offline by the trust root that apps pin) and
+/// the matching private key the server signs sender certificates with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SenderCertConfig {
+    pub server_certificate: Vec<u8>,
+    pub signing_key: Secret,
 }
 
 /// Relying party for passkeys: the domain passkeys are bound to, and the
@@ -79,6 +92,7 @@ impl Default for Config {
             db_role: None,
             keys_db_role: None,
             delivery_db_role: None,
+            sender_cert: None,
             webauthn: None,
             allowed_origins: Vec::new(),
         }
@@ -142,6 +156,21 @@ impl Config {
         if let Some(v) = get("VELOCHAT_DELIVERY_DB_ROLE") {
             cfg.delivery_db_role = Some(parse_role("VELOCHAT_DELIVERY_DB_ROLE", v)?);
         }
+        match (
+            get("VELOCHAT_SERVER_CERTIFICATE"),
+            get("VELOCHAT_SENDER_CERT_KEY"),
+        ) {
+            (None, None) => {}
+            (Some(cert), Some(key)) => {
+                cfg.sender_cert = Some(parse_sender_cert(&cert, Secret::new(key))?)
+            }
+            _ => return Err(ConfigError::Invalid {
+                name: "VELOCHAT_SERVER_CERTIFICATE",
+                reason:
+                    "VELOCHAT_SERVER_CERTIFICATE and VELOCHAT_SENDER_CERT_KEY must be set together"
+                        .into(),
+            }),
+        }
         match (get("VELOCHAT_RP_ID"), get("VELOCHAT_RP_ORIGIN")) {
             (None, None) => {}
             (Some(id), Some(origin)) => cfg.webauthn = Some(parse_webauthn(id, &origin)?),
@@ -166,6 +195,42 @@ impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
     }
+}
+
+fn parse_sender_cert(cert: &str, key: Secret) -> Result<SenderCertConfig, ConfigError> {
+    let bad = |name: &'static str, reason: &str| ConfigError::Invalid {
+        name,
+        reason: reason.into(),
+    };
+    let server_certificate = URL_SAFE_NO_PAD
+        .decode(cert.trim())
+        .map_err(|_| bad("VELOCHAT_SERVER_CERTIFICATE", "expected base64url"))?;
+    let c = libsignal_protocol::ServerCertificate::deserialize(&server_certificate)
+        .map_err(|_| bad("VELOCHAT_SERVER_CERTIFICATE", "not a server certificate"))?;
+    let k = URL_SAFE_NO_PAD
+        .decode(key.expose().trim())
+        .ok()
+        .and_then(|b| libsignal_protocol::PrivateKey::deserialize(&b).ok())
+        .ok_or_else(|| {
+            bad(
+                "VELOCHAT_SENDER_CERT_KEY",
+                "expected a base64url private key",
+            )
+        })?;
+    let matches = match (k.public_key(), c.public_key()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if !matches {
+        return Err(bad(
+            "VELOCHAT_SENDER_CERT_KEY",
+            "does not match the server certificate",
+        ));
+    }
+    Ok(SenderCertConfig {
+        server_certificate,
+        signing_key: Secret::new(key.expose().trim()),
+    })
 }
 
 fn parse_role(name: &'static str, v: String) -> Result<String, ConfigError> {
@@ -361,5 +426,45 @@ mod tests {
         }
         let cfg = Config::from_lookup(lookup(&[("VELOCHAT_DB_ROLE", "auth_svc")])).unwrap();
         assert_eq!(cfg.db_role.as_deref(), Some("auth_svc"));
+    }
+
+    fn sender_material() -> (String, String, String) {
+        use libsignal_protocol::{KeyPair, ServerCertificate};
+        use rand::TryRngCore as _;
+        let mut rng = rand::rngs::OsRng.unwrap_err();
+        let root = KeyPair::generate(&mut rng);
+        let server = KeyPair::generate(&mut rng);
+        let other = KeyPair::generate(&mut rng);
+        let cert =
+            ServerCertificate::new(1, server.public_key, &root.private_key, &mut rng).unwrap();
+        (
+            URL_SAFE_NO_PAD.encode(cert.serialized().unwrap()),
+            URL_SAFE_NO_PAD.encode(server.private_key.serialize()),
+            URL_SAFE_NO_PAD.encode(other.private_key.serialize()),
+        )
+    }
+
+    #[test]
+    fn sender_cert_key_must_match_certificate() {
+        let (cert, key, other) = sender_material();
+        let ok = Config::from_lookup(lookup(&[
+            ("VELOCHAT_SERVER_CERTIFICATE", &cert),
+            ("VELOCHAT_SENDER_CERT_KEY", &key),
+        ]))
+        .unwrap();
+        assert!(ok.sender_cert.is_some());
+        assert!(!format!("{ok:?}").contains(&key), "key printed in Debug");
+        let wrong = Config::from_lookup(lookup(&[
+            ("VELOCHAT_SERVER_CERTIFICATE", &cert),
+            ("VELOCHAT_SENDER_CERT_KEY", &other),
+        ]));
+        assert!(wrong.is_err());
+        let half = Config::from_lookup(lookup(&[("VELOCHAT_SERVER_CERTIFICATE", &cert)]));
+        assert!(half.is_err());
+        let garbage = Config::from_lookup(lookup(&[
+            ("VELOCHAT_SERVER_CERTIFICATE", "AAAA"),
+            ("VELOCHAT_SENDER_CERT_KEY", &key),
+        ]));
+        assert!(garbage.is_err());
     }
 }

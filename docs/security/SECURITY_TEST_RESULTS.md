@@ -113,3 +113,13 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | `cargo test` server (unit + HTTP) / DB-backed | **26 + 13 / 7 passed** |
 | `v2/spikes/e2ee` `cargo test -- --include-ignored`: s03 Alice encrypts with libsignal to Bob's phone and laptop through `POST /v1/messages`; each device fetches, decrypts and acks only its own envelope; the server holds ciphertext with no plaintext and no sender column; a retry is not duplicated; after unlinking, the laptop is reported extra and cannot fetch. s04 auth, validation, recipient 404, no cross-device read or ack | **22 passed** (s01–s04 + 18 spike tests) |
 | Not yet covered | sealed sender (recipient learns the sender only from the ciphertext), per-account libsignal device numbers, push notifications, WebSocket delivery |
+
+## v2 — Phase 2 sealed sender, 2026-11-29
+| Check | Result |
+|---|---|
+| `db/tests/run.sh` (adds N01–N09: per-account device numbers count up, unlinked numbers not reused until 127, then lowest free reused, 127 active is the cap, unique among active devices, range check, role access) | **156 passed** |
+| Migration 0007 backfill on a database with pre-existing devices (manual run) | numbered 1, 2 by link time per account |
+| `cargo test` server (unit + HTTP) / DB-backed | **27 + 13 / 7 passed** (new: sender-cert key must match the certificate, never printed) |
+| `v2/spikes/e2ee` `cargo test -- --include-ignored`: s05 Alice gets a sender certificate from the server, seals a message to Bob's two devices; the stored envelopes hold neither Alice's account id nor her identity key (an unsealed first message does expose the key); each device learns the sender (account, device 1) only after decrypting; wrong trust root, expired certificate and a forged certificate claiming to be Alice are refused; no keys configured gives 503 | **23 passed** |
+| `cargo deny check` | ok after updating curve25519-dalek 5.0.0 to 5.1.0 (RUSTSEC-2026-0620, published since the last run; main was affected through ed25519-dalek). The spike ignores it for the 4.1.3 copy inside the OpenMLS provider (AVX-512 backend needs nightly on 4.x) |
+| Not yet covered | unidentified delivery (sends are still authenticated, so the server sees the sender at request time, but does not store it); trust-root key ceremony |
