@@ -88,3 +88,17 @@ jobs:
         env:
           PGURL: postgresql://postgres:ci-only-throwaway@localhost:5432/postgres
         run: db/tests/run.sh
+
+  edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Validate Caddy edge config
+        run: |
+          docker run --rm -e VELOCHAT_API_DOMAIN=api.example.org \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11.9 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+

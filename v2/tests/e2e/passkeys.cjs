@@ -18,6 +18,11 @@ const proxy = http.createServer((req, res) => {
   up.on('error', () => { res.writeHead(502); res.end(); });
   req.pipe(up);
 }).listen(WEB_PORT);
+// A second site that is NOT in VELOCHAT_ALLOWED_ORIGINS.
+const other = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/html' });
+  res.end('<!doctype html><title>other site</title>');
+}).listen(WEB_PORT + 1);
 
 // Runs inside the page. Helpers are attached to window once.
 const helpers = () => {
@@ -160,9 +165,30 @@ const check = (name, ok, detail) => {
   const still = await page.evaluate(() => vc.whoami(ref1.json.access_token));
   check('E17 device 1 session is unaffected', still.status === 200, still);
 
+  // 7. CORS: the allowed web origin may call the API directly (another
+  // origin); any other site may not read responses.
+  const direct = await page.evaluate(async (api) => {
+    const r = await fetch(api + '/v1/session', { headers: { authorization: 'Bearer ' + ref1.json.access_token } });
+    return { status: r.status, body: await r.json(), rid: r.headers.get('x-request-id') };
+  }, API.origin);
+  check('E18 allowed origin can call the API cross-origin with a bearer token',
+    direct.status === 200 && direct.body.account_id === reg.json.account_id && !!direct.rid, direct);
+  const token = await page.evaluate(() => ref1.json.access_token);
+  const evil = await ctx.newPage();
+  await evil.goto(`http://localhost:${WEB_PORT + 1}/`);
+  const blocked = await evil.evaluate(async ([api, t]) => {
+    try {
+      const r = await fetch(api + '/v1/session', { headers: { authorization: 'Bearer ' + t } });
+      return { read: true, status: r.status };
+    } catch (e) { return { read: false, error: String(e) }; }
+  }, [API.origin, token]);
+  check('E19 a site not on the list cannot read API responses', blocked.read === false, blocked);
+  await evil.close();
+
   await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
   await browser.close();
   proxy.close();
+  other.close();
   const failed = results.filter((r) => !r).length;
   console.log(failed ? `${failed} of ${results.length} FAILED` : `ALL ${results.length} PASSKEY E2E CHECKS PASSED`);
   process.exit(failed ? 1 : 0);

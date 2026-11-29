@@ -50,6 +50,9 @@ pub struct Config {
     pub db_role: Option<String>,
     /// WebAuthn relying party. Without it, passkey endpoints answer 503.
     pub webauthn: Option<WebauthnConfig>,
+    /// Exact web origins allowed to call the API from a browser (CORS).
+    /// Empty means no cross-origin access. Wildcards are never accepted.
+    pub allowed_origins: Vec<url::Url>,
 }
 
 /// Relying party for passkeys: the domain passkeys are bound to, and the
@@ -71,6 +74,7 @@ impl Default for Config {
             database_url: None,
             db_role: None,
             webauthn: None,
+            allowed_origins: Vec::new(),
         }
     }
 }
@@ -147,6 +151,14 @@ impl Config {
                 })
             }
         }
+        if let Some(v) = get("VELOCHAT_ALLOWED_ORIGINS") {
+            cfg.allowed_origins = v
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| parse_origin("VELOCHAT_ALLOWED_ORIGINS", s))
+                .collect::<Result<_, _>>()?;
+        }
         Ok(cfg)
     }
 
@@ -155,25 +167,36 @@ impl Config {
     }
 }
 
-fn parse_webauthn(rp_id: String, origin: &str) -> Result<WebauthnConfig, ConfigError> {
+/// A web origin: https (http only for localhost), no path, query, fragment
+/// or credentials.
+fn parse_origin(name: &'static str, raw: &str) -> Result<url::Url, ConfigError> {
     let invalid = |reason: &str| ConfigError::Invalid {
-        name: "VELOCHAT_RP_ORIGIN",
-        reason: reason.into(),
+        name,
+        reason: format!("'{raw}': {reason}"),
     };
-    let rp_origin = url::Url::parse(origin).map_err(|_| invalid("not a URL"))?;
-    let host = rp_origin
-        .host_str()
-        .ok_or_else(|| invalid("missing host"))?;
-    // Passkeys need a secure context: https, except plain http on localhost
-    // for development and tests.
-    let secure = rp_origin.scheme() == "https"
-        || (rp_origin.scheme() == "http" && (host == "localhost" || host == "127.0.0.1"));
+    let u = url::Url::parse(raw).map_err(|_| invalid("not a URL"))?;
+    let host = u.host_str().ok_or_else(|| invalid("missing host"))?;
+    let secure = u.scheme() == "https"
+        || (u.scheme() == "http" && (host == "localhost" || host == "127.0.0.1"));
     if !secure {
         return Err(invalid("must be https (http only for localhost)"));
     }
-    if rp_origin.path() != "/" || rp_origin.query().is_some() {
-        return Err(invalid("must be an origin without path or query"));
+    if u.path() != "/"
+        || u.query().is_some()
+        || u.fragment().is_some()
+        || !u.username().is_empty()
+        || u.password().is_some()
+    {
+        return Err(invalid(
+            "must be a bare origin like https://chat.example.org",
+        ));
     }
+    Ok(u)
+}
+
+fn parse_webauthn(rp_id: String, origin: &str) -> Result<WebauthnConfig, ConfigError> {
+    // Passkeys need a secure context: https, except plain http on localhost.
+    let rp_origin = parse_origin("VELOCHAT_RP_ORIGIN", origin)?;
     // The builder checks that the RP ID is the origin host or a parent domain.
     webauthn_rs::WebauthnBuilder::new(&rp_id, &rp_origin)
         .and_then(|b| b.build())
@@ -265,6 +288,26 @@ mod tests {
         }
         let half = Config::from_lookup(lookup(&[("VELOCHAT_RP_ID", "localhost")]));
         assert!(half.is_err());
+    }
+
+    #[test]
+    fn allowed_origins_are_exact_and_secure() {
+        let cfg = Config::from_lookup(lookup(&[(
+            "VELOCHAT_ALLOWED_ORIGINS",
+            "https://sultansharifi.github.io, http://localhost:5173",
+        )]))
+        .unwrap();
+        assert_eq!(cfg.allowed_origins.len(), 2);
+        for bad in [
+            "*",
+            "http://evil.example",
+            "https://a.example/path",
+            "https://user:pw@a.example",
+            "null",
+        ] {
+            let r = Config::from_lookup(lookup(&[("VELOCHAT_ALLOWED_ORIGINS", bad)]));
+            assert!(r.is_err(), "{bad} should be rejected");
+        }
     }
 
     #[test]

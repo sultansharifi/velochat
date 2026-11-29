@@ -228,3 +228,70 @@ async fn passkey_routes_are_unavailable_without_configuration() {
         assert_eq!(json(res).await["error"], "unavailable");
     }
 }
+
+fn cors_app() -> Router {
+    let cfg = Config {
+        allowed_origins: vec!["https://app.example.org".parse().unwrap()],
+        ..Config::default()
+    };
+    app_with(cfg)
+}
+
+fn preflight(origin: &str) -> Request<Body> {
+    let mut r = req("OPTIONS", "/v1/session", Body::empty(), [10, 0, 0, 20]);
+    let h = r.headers_mut();
+    h.insert("origin", origin.parse().unwrap());
+    h.insert("access-control-request-method", "GET".parse().unwrap());
+    h.insert(
+        "access-control-request-headers",
+        "authorization".parse().unwrap(),
+    );
+    r
+}
+
+#[tokio::test]
+async fn cors_preflight_allows_only_configured_origin() {
+    let ok = cors_app()
+        .oneshot(preflight("https://app.example.org"))
+        .await
+        .unwrap();
+    let h = ok.headers();
+    assert_eq!(h["access-control-allow-origin"], "https://app.example.org");
+    assert!(h["access-control-allow-headers"]
+        .to_str()
+        .unwrap()
+        .contains("authorization"));
+    assert!(h.get("access-control-allow-credentials").is_none());
+
+    let bad = cors_app()
+        .oneshot(preflight("https://evil.example"))
+        .await
+        .unwrap();
+    assert!(bad.headers().get("access-control-allow-origin").is_none());
+}
+
+#[tokio::test]
+async fn no_cors_headers_when_no_origins_configured() {
+    let res = app_with(Config::default())
+        .oneshot(preflight("https://app.example.org"))
+        .await
+        .unwrap();
+    assert!(res.headers().get("access-control-allow-origin").is_none());
+}
+
+#[tokio::test]
+async fn cors_headers_on_actual_response_for_allowed_origin() {
+    let mut r = req("GET", "/healthz", Body::empty(), [10, 0, 0, 21]);
+    r.headers_mut()
+        .insert("origin", "https://app.example.org".parse().unwrap());
+    let res = cors_app().oneshot(r).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers()["access-control-allow-origin"],
+        "https://app.example.org"
+    );
+    assert!(res.headers()["access-control-expose-headers"]
+        .to_str()
+        .unwrap()
+        .contains("x-request-id"));
+}

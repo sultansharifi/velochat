@@ -1,0 +1,66 @@
+# Velochat v2 edge (Caddy 2). TLS certificates are obtained and renewed
+# automatically (ACME). The API listens only on 127.0.0.1:8080; Caddy is the
+# only public entry point. Set the domain with:  VELOCHAT_API_DOMAIN=api.example.org
+#
+# Server env to match this file:
+#   VELOCHAT_BIND=127.0.0.1:8080
+#   VELOCHAT_TRUSTED_PROXIES=127.0.0.1   (Caddy replaces X-Forwarded-For with the real client IP)
+{
+	# No admin API on the network; local socket only.
+	admin unix//run/caddy/admin.sock
+	servers {
+		protocols h1 h2 h3
+		# Bound slow-client attacks.
+		timeouts {
+			read_header 10s
+			read_body 15s
+			write 30s
+			idle 2m
+		}
+	}
+}
+
+{$VELOCHAT_API_DOMAIN} {
+	# Modern TLS only.
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	# Defence in depth: the server sets these too.
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+		-Via
+	}
+
+	# Only the API surface is exposed; everything else is 404 at the edge.
+	@api path /v1/* /healthz
+	handle @api {
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			# Overwrite (not append) the client IP so it cannot be spoofed.
+			header_up X-Forwarded-For {remote_host}
+			header_up -X-Real-IP
+		}
+	}
+	handle {
+		respond 404
+	}
+
+	# Access log without query strings or headers (no tokens in logs).
+	log {
+		output file /var/log/caddy/velochat-access.log {
+			roll_size 50MiB
+			roll_keep 5
+		}
+		format filter {
+			request>uri regexp \?.*$ ""
+			request>headers delete
+			resp_headers delete
+		}
+	}
+}

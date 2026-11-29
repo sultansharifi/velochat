@@ -17,6 +17,7 @@ Licence: **AGPL-3.0-only** ([LICENSE](LICENSE), ADR-003).
 | `crates/server/src/session_api.rs` | `POST /v1/session/refresh`, `GET /v1/session`, `POST /v1/session/logout`, `POST /v1/session/logout-all`. Every token failure is the same `401 invalid_token`. |
 | `db/migrations/0003_device_auth_key.sql` + `src/pop.rs` | Device-bound refresh: each device registers an Ed25519 auth key; `POST /v1/session/refresh` needs `{refresh_token, timestamp, signature}` where the signature covers `"velochat-refresh-v1\0" ‖ SHA-256(token) ‖ timestamp`. A stolen refresh token alone cannot be used. |
 | `db/migrations/0004_passkeys.sql` + `src/passkey_api.rs` | Passkey (WebAuthn, webauthn-rs 0.6) sign-up and sign-in, no password/email/phone. `POST /v1/register/{start,finish}` creates account + passkey + first device + session in one transaction; `POST /v1/login/{start,finish}` registers a new device with the same passkey. User verification is required, ceremony state stays on the server (single use, 5 min), every failure is `401 invalid_token`. Each finish also registers the device's public identity key and Ed25519 auth key. |
+| `deploy/Caddyfile` | Edge: automatic TLS (1.2/1.3), HSTS, only `/v1/*` and `/healthz` exposed, 64 KB body limit, slow-client timeouts, `X-Forwarded-For` overwritten with the real client IP, access log without query strings or headers, admin API on a local socket only. Validated in CI. |
 | `tests/e2e/` | Real end-to-end passkey test: Chromium with a virtual WebAuthn authenticator → server → throwaway PostgreSQL as `auth_svc`. |
 | `db/tests/` | SQL tests for every privilege boundary and constraint above. |
 | `deny.toml` | cargo-deny policy: RustSec advisories, licence allow-list, banned crates, crates.io only. |
@@ -49,6 +50,7 @@ PGURL=postgresql://postgres@localhost:5432/postgres tests/e2e/run.sh  # needs no
 | `VELOCHAT_DATABASE_URL` | unset (session routes answer 503) | `postgres://` URL; never logged |
 | `VELOCHAT_DB_ROLE` | unset | role to `SET ROLE` to after connecting, e.g. `auth_svc` |
 | `VELOCHAT_RP_ID` | unset (passkey routes answer 503) | passkey domain, e.g. `chat.example.org`; must equal or be a parent of the origin's host |
+| `VELOCHAT_ALLOWED_ORIGINS` | empty (no cross-origin access) | comma-separated exact web origins allowed to call the API from a browser, e.g. `https://sultansharifi.github.io`; no wildcards, https only (http for localhost) |
 | `VELOCHAT_RP_ORIGIN` | unset | exact web origin, e.g. `https://chat.example.org` (`http` only for localhost); set together with `VELOCHAT_RP_ID` |
 
 Invalid values stop the server at start-up (exit code 2) rather than falling back.
@@ -56,5 +58,5 @@ Invalid values stop the server at start-up (exit code 2) rather than falling bac
 ## Not done yet (Phase 1 backlog)
 
 Linking an extra device from an existing one (QR, without the passkey), adding/removing passkeys,
-registration lock (SR-A02), CORS for the web app's origin, TLS/edge config, IaC and host hardening, SOPS secrets, SAST, gitleaks,
+registration lock (SR-A02), IaC and host hardening, SOPS secrets, SAST, gitleaks,
 SBOM and signed builds in CI, and the libsignal/OpenMLS spike.
