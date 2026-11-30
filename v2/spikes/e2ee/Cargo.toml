@@ -31,5 +31,7 @@ http-body-util = "0.1"
 serde_json = "1"
 base64 = "0.22"
 sha2 = "0.10"
+zkgroup = { version = "0.9.0", git = "https://github.com/signalapp/libsignal", tag = "v0.108.7" }
+aes-gcm = "0.11"
 uuid = { version = "1", features = ["v4"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }

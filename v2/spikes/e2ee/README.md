@@ -77,11 +77,17 @@ cargo deny --locked check
    token from `pending_commit().export_secret(...)` before merging. A commit
    that loses a race gets `stale_epoch`; the client must
    `clear_pending_commit`, apply the winning commit and build a new one (m03).
+7. **One profile key, three uses.** The zkgroup `ProfileKey` gives the
+   profile key version (read capability, bound to the account id), the
+   commitment, and the unidentified access key. Contacts receive the key in
+   a sealed message; rotating it cuts a blocked contact off from both the
+   profile and anonymous sending (s07). Profile fields are AES-256-GCM
+   under the profile key, padded to Signal's bucket sizes.
 
 ## Not covered yet (Phase 2 work)
 
-* Deriving the access key from a libsignal/zkgroup profile key and sharing
-  profile keys between contacts (s06 uses a random 16-byte key).
+* zkgroup profile key credentials (server-issued, for proving profile key
+  knowledge in groups); s07 stores the commitment they will need.
 * Network-level metadata: the server still sees the sender's IP address.
 * Persistent encrypted client-side stores.
 * Prekey replenishment on the server.
