@@ -22,6 +22,7 @@ pub enum ApiError {
     Conflict,
     DuplicateKeyId,
     QueueFull,
+    GroupExists,
     Unavailable,
 }
 
@@ -38,6 +39,7 @@ impl ApiError {
             ApiError::Conflict => StatusCode::CONFLICT,
             ApiError::DuplicateKeyId => StatusCode::CONFLICT,
             ApiError::QueueFull => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::GroupExists => StatusCode::CONFLICT,
             ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -54,6 +56,7 @@ impl ApiError {
             ApiError::Conflict => "username_taken",
             ApiError::DuplicateKeyId => "duplicate_key_id",
             ApiError::QueueFull => "recipient_queue_full",
+            ApiError::GroupExists => "group_exists",
             ApiError::Unavailable => "unavailable",
         }
     }
