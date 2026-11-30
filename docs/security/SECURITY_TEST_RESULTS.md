@@ -157,3 +157,11 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | `sha2` 0.11.2 was yanked upstream; both workspaces moved to 0.11.3 | cargo-deny clean |
 | Still open | OpenMLS 0.10 is a release candidate: production needs the stable 0.10.0 / 0.7.0 releases and a re-run |
 
+## v2 — Phase 2 profile keys (zkgroup), 2026-11-30
+| Check | Result |
+|---|---|
+| `db/tests/run.sh` (adds P01–P16: active device sets a profile, only the matching version reads it, wrong version and unknown or deleted account read nothing, same version keeps its commitment, a new version replaces the row so the old version reads nothing, one row per account, name/about/emoji sizes limited to the padding buckets, revoked device and deleted account refused, no plaintext column; X01–X02 role isolation) | **227 passed** |
+| `cargo test` server (unit + HTTP) / DB-backed, clippy `-D warnings`, cargo-deny (zkgroup from libsignal v0.108.7 added) | **28 + 13 / 7 passed**, clean |
+| `v2/spikes/e2ee` `cargo test --test server_prekeys -- --ignored`: s07 Bob creates a zkgroup profile key, publishes his padded, encrypted name with its version and commitment, and sets the access key derived from the same key; a session is required and an invalid or swapped commitment is refused; Bob sends the key to Alice inside a sealed message; Alice reads the profile with no Authorization header and decrypts it; a modified ciphertext fails to decrypt; Eve's key, an unknown account, a version computed for another account and a malformed version all give the same 404; Eve's derived access key is refused and Alice's sealed message goes through; the database holds neither the name nor the key; after Bob rotates the key, Alice's old version reads nothing, her old access key is refused, and the new profile does not open with the old key | **1 passed** (28 spike tests in total) |
+| Not yet covered | zkgroup profile key credentials, avatars, client storage, IP metadata |
+

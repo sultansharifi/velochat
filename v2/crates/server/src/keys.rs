@@ -56,6 +56,24 @@ pub struct MlsMember {
     pub key_package: Vec<u8>,
 }
 
+/// An encrypted profile upload. Ciphertexts are AES-256-GCM under the
+/// profile key, padded by the client; the server checks sizes only.
+pub struct Profile {
+    /// zkgroup ProfileKeyVersion (32 bytes).
+    pub version: Vec<u8>,
+    /// zkgroup ProfileKeyCommitment, serialized.
+    pub commitment: Vec<u8>,
+    pub name: Vec<u8>,
+    pub about: Option<Vec<u8>>,
+    pub about_emoji: Option<Vec<u8>>,
+}
+
+pub struct EncryptedProfile {
+    pub name: Vec<u8>,
+    pub about: Option<Vec<u8>>,
+    pub about_emoji: Option<Vec<u8>>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum UploadError {
     #[error("device is not active")]
@@ -236,6 +254,50 @@ impl KeyStore {
             })
             .collect::<Result<_, sqlx::Error>>()
             .map_err(StoreError::from)
+    }
+
+    /// Set the calling device's account profile (migration 0011).
+    pub async fn set_profile(&self, device: Uuid, p: &Profile) -> Result<(), UploadError> {
+        let res = sqlx::query("select keys.set_profile($1, $2, $3, $4, $5, $6)")
+            .bind(device)
+            .bind(&p.version)
+            .bind(&p.commitment)
+            .bind(&p.name)
+            .bind(p.about.as_deref())
+            .bind(p.about_emoji.as_deref())
+            .execute(&self.pool)
+            .await;
+        match res {
+            Ok(_) => Ok(()),
+            Err(sqlx::Error::Database(e)) => match e.code().as_deref() {
+                Some("28000") => Err(UploadError::DeviceInactive),
+                Some("23514") | Some("22023") => Err(UploadError::Invalid),
+                _ => Err(StoreError::from(sqlx::Error::Database(e)).into()),
+            },
+            Err(e) => Err(StoreError::from(e).into()),
+        }
+    }
+
+    /// The profile ciphertexts, if `version` is the account's current one.
+    pub async fn get_profile(
+        &self,
+        account: Uuid,
+        version: &[u8],
+    ) -> Result<Option<EncryptedProfile>, StoreError> {
+        let row = sqlx::query("select name, about, about_emoji from keys.get_profile($1, $2)")
+            .bind(account)
+            .bind(version)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(|r| {
+            Ok(EncryptedProfile {
+                name: r.try_get(0)?,
+                about: r.try_get(1)?,
+                about_emoji: r.try_get(2)?,
+            })
+        })
+        .transpose()
+        .map_err(|e: sqlx::Error| StoreError::from(e))
     }
 }
 

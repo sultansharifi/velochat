@@ -219,6 +219,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::keys_api::routes())
         .merge(crate::delivery_api::routes())
         .merge(crate::mls_api::routes())
+        .merge(crate::profile_api::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(cfg.max_body_bytes))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(

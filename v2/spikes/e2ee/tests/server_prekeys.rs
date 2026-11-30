@@ -1336,3 +1336,467 @@ async fn s06_unidentified_delivery_end_to_end() {
     assert_eq!(st, StatusCode::UNAUTHORIZED);
     db.drop_db().await;
 }
+
+// ---- s07: profile keys (zkgroup) ----
+
+/// Signal-style padding buckets for the encrypted name.
+const NAME_BUCKETS: [usize; 2] = [53, 257];
+
+/// AES-256-GCM under the profile key: nonce || ciphertext || tag, with the
+/// plaintext zero-padded to the smallest bucket that fits.
+fn profile_encrypt(
+    key: &zkgroup::profiles::ProfileKey,
+    plain: &[u8],
+    buckets: &[usize],
+) -> Vec<u8> {
+    use aes_gcm::aead::Aead as _;
+    use aes_gcm::KeyInit as _;
+    let len = *buckets.iter().find(|b| **b >= plain.len()).expect("fits");
+    let mut padded = plain.to_vec();
+    padded.resize(len, 0);
+    let cipher = aes_gcm::Aes256Gcm::new(&key.get_bytes().into());
+    let nonce: [u8; 12] = OsRng.unwrap_err().random();
+    let mut out = nonce.to_vec();
+    out.extend(
+        cipher
+            .encrypt(&nonce.into(), padded.as_slice())
+            .expect("encrypt"),
+    );
+    out
+}
+
+fn profile_decrypt(key: &zkgroup::profiles::ProfileKey, data: &[u8]) -> Option<Vec<u8>> {
+    use aes_gcm::aead::Aead as _;
+    use aes_gcm::KeyInit as _;
+    if data.len() < 12 + 16 {
+        return None;
+    }
+    let cipher = aes_gcm::Aes256Gcm::new(&key.get_bytes().into());
+    let nonce: [u8; 12] = data[..12].try_into().ok()?;
+    let mut plain = cipher.decrypt(&nonce.into(), &data[12..]).ok()?;
+    while plain.last() == Some(&0) {
+        plain.pop();
+    }
+    Some(plain)
+}
+
+fn aci(u: &User) -> Aci {
+    Aci::from_uuid_bytes(u.account.into_bytes())
+}
+
+fn version_hex(key: &zkgroup::profiles::ProfileKey, who: Aci) -> String {
+    String::from_utf8(key.get_profile_key_version(who).hex_bytes().to_vec()).expect("hex")
+}
+
+fn profile_body(key: &zkgroup::profiles::ProfileKey, who: Aci, name: &[u8]) -> Value {
+    json!({
+        "version": version_hex(key, who),
+        "commitment": B64.encode(zkgroup::serialize(&key.get_commitment(who))),
+        "name": B64.encode(profile_encrypt(key, name, &NAME_BUCKETS)),
+    })
+}
+
+/// Bob publishes an encrypted profile and an access key, both from one
+/// zkgroup profile key, and gives the key to Alice inside a sealed message.
+/// With it Alice (and only she) reads his profile and writes to him without
+/// identifying herself. Rotating the key cuts her off from both.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s07_profile_keys_end_to_end() {
+    let db = TestDb::new().await;
+    let (root, ss) = sealed_sender_material();
+    let app = app_with(&db, Some(ss));
+    let mut alice = user(&db, "alice").await;
+    let mut bob = user(&db, "bob").await;
+    let eve = user(&db, "eve").await;
+    for u in [&mut alice, &mut bob] {
+        let up = make_prekeys(u, 1, 1).await;
+        let (st, _) = call(&app, "PUT", "/v1/keys", Some(&u.token.clone()), Some(up)).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+    }
+    let mut r = OsRng.unwrap_err();
+    let now = SystemTime::now();
+    let now_ts = Timestamp::from_epoch_millis(
+        now.duration_since(SystemTime::UNIX_EPOCH)
+            .expect("time")
+            .as_millis() as u64,
+    );
+    let pk_of = |r: &mut rand::rngs::OsRng| -> zkgroup::profiles::ProfileKey {
+        let mut seed = [0u8; 32];
+        r.try_fill_bytes(&mut seed).expect("rng");
+        zkgroup::profiles::ProfileKey::generate(seed)
+    };
+    let mut rng = OsRng;
+    let bob_key = pk_of(&mut rng);
+    let name = b"Bob\0Builder";
+
+    // Bob publishes his profile and the access key derived from the same key.
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/profile",
+        None,
+        Some(profile_body(&bob_key, aci(&bob), name)),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::UNAUTHORIZED,
+        "setting a profile needs a session"
+    );
+    let mut bad = profile_body(&bob_key, aci(&bob), name);
+    bad["commitment"] = json!(B64.encode([7u8; 97]));
+    let (st, _) = call(&app, "PUT", "/v1/profile", Some(&bob.token), Some(bad)).await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "commitment that is not a valid zkgroup commitment"
+    );
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/profile",
+        Some(&bob.token),
+        Some(profile_body(&bob_key, aci(&bob), name)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/messages/access-key",
+        Some(&bob.token),
+        Some(json!({"key": B64.encode(bob_key.derive_access_key())})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let mut swapped = profile_body(&bob_key, aci(&bob), name);
+    swapped["commitment"] = json!(B64.encode(zkgroup::serialize(
+        &pk_of(&mut rng).get_commitment(aci(&bob))
+    )));
+    let (st, _) = call(&app, "PUT", "/v1/profile", Some(&bob.token), Some(swapped)).await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "same version, different commitment"
+    );
+
+    // Bob gives Alice his profile key inside a sealed message.
+    let (_, cj) = call(
+        &app,
+        "GET",
+        "/v1/certificate/sender",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    let bob_cert = SenderCertificate::deserialize(&d(&cj["certificate"])).expect("cert");
+    let (_, b) = call(
+        &app,
+        "GET",
+        &format!("/v1/keys/bundles/{}", alice.account),
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    let dev = &b["devices"][0];
+    initiate_session(
+        &alice.addr,
+        &bob.addr,
+        &mut bob.store.session_store,
+        &mut bob.store.identity_store,
+        &bundle_from(dev, 1),
+        now,
+        &mut r,
+    )
+    .await
+    .expect("session");
+    let sealed = sealed_sender_encrypt(
+        &alice.addr,
+        &bob_cert,
+        &bob_key.get_bytes(),
+        &mut bob.store.session_store,
+        &mut bob.store.identity_store,
+        now,
+        &mut r,
+    )
+    .await
+    .expect("seal");
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&bob.token),
+        Some(json!({
+        "recipient": alice.account, "idempotency_key": B64.encode([1u8; 16]),
+        "messages": [{"device_id": alice.device, "payload": B64.encode(&sealed)}]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, m) = call(&app, "GET", "/v1/messages", Some(&alice.token), None).await;
+    let opened = sealed_sender_decrypt(
+        &d(&m["messages"][0]["payload"]),
+        &root.public_key,
+        now_ts,
+        None,
+        alice.account.to_string(),
+        DeviceId::new(1).expect("id"),
+        &mut alice.store.identity_store,
+        &mut alice.store.session_store,
+        &mut alice.store.pre_key_store,
+        &alice.store.signed_pre_key_store,
+        &mut alice.store.kyber_pre_key_store,
+    )
+    .await
+    .expect("open");
+    assert_eq!(opened.sender_uuid, bob.account.to_string());
+    let learned = zkgroup::profiles::ProfileKey::create(
+        opened.message.as_slice().try_into().expect("32 bytes"),
+    );
+
+    // Alice reads Bob's profile without signing in, and decrypts it.
+    let uri = format!(
+        "/v1/profile/{}/{}",
+        bob.account,
+        version_hex(&learned, aci(&bob))
+    );
+    let (st, p) = call(&app, "GET", &uri, None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let enc_name = d(&p["name"]);
+    assert_eq!(enc_name.len(), 12 + 53 + 16, "padded to the 53-byte bucket");
+    assert_eq!(
+        profile_decrypt(&learned, &enc_name).expect("decrypt"),
+        name.to_vec()
+    );
+    let mut tampered = enc_name.clone();
+    tampered[20] ^= 1;
+    assert!(
+        profile_decrypt(&learned, &tampered).is_none(),
+        "a server-modified name is rejected"
+    );
+
+    // Without the key nothing is readable, and every miss looks the same.
+    let eve_key = pk_of(&mut rng);
+    let (st1, e1) = call(
+        &app,
+        "GET",
+        &format!(
+            "/v1/profile/{}/{}",
+            bob.account,
+            version_hex(&eve_key, aci(&bob))
+        ),
+        Some(&eve.token),
+        None,
+    )
+    .await;
+    let (st2, e2) = call(
+        &app,
+        "GET",
+        &format!(
+            "/v1/profile/{}/{}",
+            Uuid::new_v4(),
+            version_hex(&learned, aci(&bob))
+        ),
+        None,
+        None,
+    )
+    .await;
+    let (st3, e3) = call(
+        &app,
+        "GET",
+        &format!(
+            "/v1/profile/{}/{}",
+            bob.account,
+            version_hex(&learned, aci(&alice))
+        ),
+        None,
+        None,
+    )
+    .await;
+    let (st4, _) = call(
+        &app,
+        "GET",
+        &format!("/v1/profile/{}/{}", bob.account, "zz"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        [st1, st2, st3, st4],
+        [StatusCode::NOT_FOUND; 4],
+        "wrong key, unknown account, version for another account, bad version"
+    );
+    assert!(e1 == e2 && e2 == e3);
+
+    // Alice writes to Bob anonymously with the access key from his profile key.
+    let (_, cj) = call(
+        &app,
+        "GET",
+        "/v1/certificate/sender",
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    let alice_cert = SenderCertificate::deserialize(&d(&cj["certificate"])).expect("cert");
+    let (_, b) = call(
+        &app,
+        "GET",
+        &format!("/v1/keys/bundles/{}", bob.account),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    initiate_session(
+        &bob.addr,
+        &alice.addr,
+        &mut alice.store.session_store,
+        &mut alice.store.identity_store,
+        &bundle_from(&b["devices"][0], 1),
+        now,
+        &mut r,
+    )
+    .await
+    .expect("session");
+    let sealed = sealed_sender_encrypt(
+        &bob.addr,
+        &alice_cert,
+        b"nice profile",
+        &mut alice.store.session_store,
+        &mut alice.store.identity_store,
+        now,
+        &mut r,
+    )
+    .await
+    .expect("seal");
+    let send = |idem: u8, payload: &[u8]| {
+        json!({"recipient": bob.account, "idempotency_key": B64.encode([idem; 16]),
+        "messages": [{"device_id": bob.device, "payload": B64.encode(payload)}]})
+    };
+    let hdr = |k: [u8; 16]| vec![("unidentified-access-key", B64.encode(k))];
+    let uri_u = "/v1/messages/unidentified";
+    let (st, _) = call_h(
+        &app,
+        "POST",
+        uri_u,
+        None,
+        &hdr(eve_key.derive_access_key()),
+        Some(send(2, b"spam")),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::UNAUTHORIZED,
+        "eve's key derives the wrong access key"
+    );
+    let (st, _) = call_h(
+        &app,
+        "POST",
+        uri_u,
+        None,
+        &hdr(learned.derive_access_key()),
+        Some(send(3, &sealed)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, m) = call(&app, "GET", "/v1/messages", Some(&bob.token), None).await;
+    assert_eq!(m["messages"].as_array().expect("m").len(), 1);
+    let opened = sealed_sender_decrypt(
+        &d(&m["messages"][0]["payload"]),
+        &root.public_key,
+        now_ts,
+        None,
+        bob.account.to_string(),
+        DeviceId::new(1).expect("id"),
+        &mut bob.store.identity_store,
+        &mut bob.store.session_store,
+        &mut bob.store.pre_key_store,
+        &bob.store.signed_pre_key_store,
+        &mut bob.store.kyber_pre_key_store,
+    )
+    .await
+    .expect("open");
+    assert_eq!(
+        (opened.sender_uuid, opened.message),
+        (alice.account.to_string(), b"nice profile".to_vec())
+    );
+
+    // The database holds neither the name nor the profile key.
+    let mut c = PgConnection::connect(&db.url).await.expect("connect");
+    let rows: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> =
+        sqlx::query_as("select version, commitment, name from keys.profiles")
+            .fetch_all(&mut c)
+            .await
+            .expect("rows");
+    for (v, cm, n) in &rows {
+        for blob in [v, cm, n] {
+            assert!(
+                !blob.windows(3).any(|w| w == b"Bob"),
+                "plaintext name stored"
+            );
+            assert!(
+                !blob.windows(32).any(|w| w == bob_key.get_bytes()),
+                "profile key stored"
+            );
+        }
+    }
+
+    // Bob rotates his profile key (say he blocked Alice): her old key reads
+    // nothing and can no longer write to him.
+    let new_key = pk_of(&mut rng);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/profile",
+        Some(&bob.token),
+        Some(profile_body(&new_key, aci(&bob), name)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/messages/access-key",
+        Some(&bob.token),
+        Some(json!({"key": B64.encode(new_key.derive_access_key())})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(&app, "GET", &uri, None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "old version after rotation");
+    let (st, _) = call_h(
+        &app,
+        "POST",
+        uri_u,
+        None,
+        &hdr(learned.derive_access_key()),
+        Some(send(4, b"hi")),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::UNAUTHORIZED,
+        "old access key after rotation"
+    );
+    let (st, p) = call(
+        &app,
+        "GET",
+        &format!(
+            "/v1/profile/{}/{}",
+            bob.account,
+            version_hex(&new_key, aci(&bob))
+        ),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        profile_decrypt(&new_key, &d(&p["name"])).expect("decrypt"),
+        name.to_vec()
+    );
+    assert!(
+        profile_decrypt(&learned, &d(&p["name"])).is_none(),
+        "old key cannot read the new profile"
+    );
+    db.drop_db().await;
+}
