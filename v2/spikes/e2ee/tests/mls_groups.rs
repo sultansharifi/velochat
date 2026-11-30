@@ -20,7 +20,7 @@ struct SignatureKeyPair(ed25519_dalek::SigningKey);
 
 impl SignatureKeyPair {
     fn generate() -> Self {
-        Self(ed25519_dalek::SigningKey::generate(&mut rand_core06::OsRng))
+        Self(ed25519_dalek::SigningKey::from_bytes(&rand::random()))
     }
     fn to_public_vec(&self) -> Vec<u8> {
         self.0.verifying_key().to_bytes().to_vec()

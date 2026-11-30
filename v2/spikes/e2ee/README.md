@@ -5,7 +5,7 @@ Velochat the end-to-end properties it needs before any app code depends on them.
 
 * **1:1 chats:** [libsignal](https://github.com/signalapp/libsignal) `v0.108.7`
   (`libsignal-protocol`): PQXDH (X25519 + Kyber1024) and Double Ratchet. AGPL-3.0.
-* **Groups:** [OpenMLS](https://github.com/openmls/openmls) `0.9.2` (RFC 9420),
+* **Groups:** [OpenMLS](https://github.com/openmls/openmls) `0.10.0-rc.1` with `openmls_rust_crypto` `0.7.0-rc.1` (RFC 9420),
   suite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`, ciphertext-only wire format. MIT.
 
 Every message in the tests is serialized to bytes and handed over as the server
@@ -48,18 +48,19 @@ cargo deny --locked check
 1. **libsignal is not on crates.io.** It is pinned as a git dependency by tag,
    and the build needs `protoc`. cargo-deny allows only the two Signal git sources.
    The licence (AGPL-3.0) matches Velochat's.
-2. **OpenMLS crypto provider advisory.** `openmls_rust_crypto` 0.6 and hpke-rs
-   pull in `crypto-bigint` 0.5.5 through p256/p384. That version has an open
-   advisory, RUSTSEC-2026-0387 (constant-time issues), fixed only in 0.7.6.
-   Velochat's suite uses no P-256/P-384 code, so the spike ignores the advisory
-   with that reason. Production must not ship with it. Options:
-   * an OpenMLS release on `elliptic-curve` 0.14 (0.10 is in RC), or
-   * a provider without NIST curves.
-   The same provider also pins `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620,
-   AVX-512 backend only, which on 4.x needs nightly); also ignored in the
-   spike only. The server and libsignal use the fixed 5.1.0.
-   `openmls_libcrux_crypto` 0.4 currently fails to build next to libsignal
-   because of a `libcrux-ml-kem` feature/`rand` version clash.
+2. **OpenMLS on a release candidate (production gate).** OpenMLS 0.9.2 with
+   `openmls_rust_crypto` 0.6 pulled in two crates with open advisories:
+   `crypto-bigint` 0.5.5 (RUSTSEC-2026-0387, via p256/p384) and
+   `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620, via ed25519-dalek 2 /
+   x25519-dalek 2). The only fixed OpenMLS line is 0.10, still a release
+   candidate. The spike now pins `openmls =0.10.0-rc.1`,
+   `openmls_rust_crypto =0.7.0-rc.1` and `openmls_traits =0.7.0-rc.1`
+   (exact pins, so nothing drifts), which brings `crypto-bigint` 0.7 and
+   `curve25519-dalek` 5.1 and lets cargo-deny run with **no ignored
+   advisories**. All 27 spike tests pass unchanged apart from two API
+   changes (exported secrets are a typed, zeroized `ExportedSecret`; the
+   Ed25519 signer is ed25519-dalek 3). Production must move to the stable
+   0.10.0 / 0.7.0 releases when they ship, and re-run this suite.
 3. **libsignal needs a small device number.** `ProtocolAddress` takes a
    device id in 1..=127, while the server names devices by UUID. Migration
    0007 assigns a per-account number and bundles return it (s05).
