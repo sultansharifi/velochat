@@ -139,3 +139,12 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | `cargo test` server (unit + HTTP) / DB-backed | **27 + 13 / 7 passed** |
 | `v2/spikes/e2ee` `cargo test --test server_groups -- --ignored`: m01 Alice claims and verifies KeyPackages for Bob and Carol's two devices from the server, creates an OpenMLS group, sends Welcome and messages as envelopes; all four leaves decrypt, the database holds no plaintext or sender id; a server-swapped KeyPackage, a swapped MLS key, a swapped key with its signature, and a renamed device are each detected by the client; removing both Carol devices locks them out. m02 auth and validation | **2 passed** (26 spike tests in total) |
 | Not yet covered | group fan-out endpoint and commit ordering; the OpenMLS crypto provider advisories (production blocker) |
+
+## v2 — Phase 2 group delivery and MLS commit ordering, 2026-11-30
+| Check | Result |
+|---|---|
+| `db/tests/run.sh` (adds G01–G15 + G09b: create stores only the token hash, duplicate refused, application message with current token accepted, wrong/missing token and unknown group give the same 28000, a commit for the current epoch advances it once, a racing commit or message with the previous token is told "stale" and stores nothing, a commit for an old epoch is stale, commit needs the next token hash and only a commit may carry one, a token two epochs old is denied; X01–X02 role isolation) | **209 passed** |
+| `cargo test` server (unit + HTTP) / DB-backed, clippy `-D warnings`, cargo-deny | **27 + 13 / 7 passed**, clean |
+| `v2/spikes/e2ee` `cargo test --test server_groups -- --ignored`: m03 Alice registers a group with the hash of an MLS-exporter token (create needs sign-in, duplicate 409); the add commit is ordered at epoch 0 → 1 and the Welcome goes out under the epoch-1 token, which all joiners derive; a guessed token, an unknown group and a missing token are 401, a bearer token is refused; Bob and Carol commit at the same epoch, the server accepts Bob's (epoch 2) and tells Carol "stale_epoch", she drops her commit, applies Bob's and her retry lands at epoch 3, every member ends on the same epoch token; a remove commit with Carol's device set incomplete is refused whole (nothing queued, epoch unchanged) and lands at epoch 4 on retry; Carol is out, her last token is "stale" and older ones 401, nothing queued; the database holds only token hashes | **3 passed** (27 spike tests in total) |
+| Not yet covered | the OpenMLS crypto provider advisories (production blocker), zkgroup profile keys, client storage |
+

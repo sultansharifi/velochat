@@ -70,11 +70,15 @@ cargo deny --locked check
    certificate against the trust root (s05).
 5. **`openmls_basic_credential` is not needed.** It also pulls in p256/p384.
    The spike uses a 20-line Ed25519 signer on `ed25519-dalek` instead.
+6. **Group writes are authorised by an MLS exporter secret.** Each epoch's
+   token is `export_secret("velochat-ds-token", "", 32)`; the server stores
+   only its SHA-256 and the previous epoch's hash. A committer takes the next
+   token from `pending_commit().export_secret(...)` before merging. A commit
+   that loses a race gets `stale_epoch`; the client must
+   `clear_pending_commit`, apply the winning commit and build a new one (m03).
 
 ## Not covered yet (Phase 2 work)
 
-* A group fan-out endpoint (today the sender posts one envelope set per
-  member account) and server-side ordering of commits.
 * Deriving the access key from a libsignal/zkgroup profile key and sharing
   profile keys between contacts (s06 uses a random 16-byte key).
 * Network-level metadata: the server still sees the sender's IP address.
