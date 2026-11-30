@@ -1,0 +1,32 @@
+# velochat-client-store
+
+Encrypted on-device store for Velochat clients (Phase 2). It keeps the
+libsignal state of one device (identity key pair, contacts' identity keys,
+Double Ratchet sessions, EC and Kyber prekeys) in a SQLCipher database, the
+same approach Signal's apps use.
+
+* Every page, including schema and indexes, is encrypted (AES-256) and
+  authenticated (HMAC-SHA512). The file shows no SQLite header, no table
+  names, no contact addresses and no key material (test st03).
+* The 32-byte key is random, kept in the platform keystore (Android
+  Keystore / iOS Keychain) by the app, and passed as a raw SQLCipher key.
+  A wrong key is refused, never read as an empty store (st03).
+* A flipped bit in any page is refused (st04).
+* Sessions, consumed prekeys and trusted identity keys survive restarts;
+  replaying a first message after a restart fails (st01, st02, st05).
+* The store refuses to run on a SQLite build without SQLCipher, and checks
+  it runs SQLite >= 3.54 (RUSTSEC-2026-0459) on OpenSSL (st06).
+
+No cryptography is implemented here. It is a separate Cargo workspace
+because SQLCipher needs OpenSSL (built from source), which the server's
+policy bans; `deny.toml` allows `openssl-sys` only through `libsqlite3-sys`.
+
+Not yet covered: OpenMLS group state (OpenMLS has its own storage trait),
+message history, keystore bindings for Android/iOS, and atomic multi-store
+writes (a crash between libsignal's separate store calls can lose the
+latest ratchet step, as in libsignal's own stores).
+
+```
+cargo test --locked
+cargo deny --locked check
+```

@@ -1,0 +1,36 @@
+# Own workspace: client code, never linked into the server. SQLCipher needs
+# OpenSSL, which the server's policy (v2/deny.toml) bans.
+[workspace]
+
+[package]
+name = "velochat-client-store"
+version = "0.1.0"
+description = "Encrypted on-device store for Velochat clients (libsignal state in SQLCipher)"
+edition = "2021"
+license = "AGPL-3.0-only"
+rust-version = "1.93.1"
+publish = false
+
+[dependencies]
+libsignal-protocol = { version = "0.1.0", git = "https://github.com/signalapp/libsignal", tag = "v0.108.7" }
+# SQLCipher (as Signal's apps use) with OpenSSL built from source, so the
+# store never silently falls back to plain SQLite on a device.
+rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }
+async-trait = "0.1"
+thiserror = "2"
+zeroize = "1"
+getrandom = "0.3"
+hex = "0.4"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+rand = "0.9"
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"
+dbg_macro = "deny"
