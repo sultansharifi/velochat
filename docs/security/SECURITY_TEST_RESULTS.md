@@ -148,3 +148,12 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | `v2/spikes/e2ee` `cargo test --test server_groups -- --ignored`: m03 Alice registers a group with the hash of an MLS-exporter token (create needs sign-in, duplicate 409); the add commit is ordered at epoch 0 → 1 and the Welcome goes out under the epoch-1 token, which all joiners derive; a guessed token, an unknown group and a missing token are 401, a bearer token is refused; Bob and Carol commit at the same epoch, the server accepts Bob's (epoch 2) and tells Carol "stale_epoch", she drops her commit, applies Bob's and her retry lands at epoch 3, every member ends on the same epoch token; a remove commit with Carol's device set incomplete is refused whole (nothing queued, epoch unchanged) and lands at epoch 4 on retry; Carol is out, her last token is "stale" and older ones 401, nothing queued; the database holds only token hashes | **3 passed** (27 spike tests in total) |
 | Not yet covered | the OpenMLS crypto provider advisories (production blocker), zkgroup profile keys, client storage |
 
+## v2 — Phase 2 OpenMLS advisories, 2026-11-30
+| Check | Result |
+|---|---|
+| Spike moved to `openmls =0.10.0-rc.1`, `openmls_rust_crypto =0.7.0-rc.1`, `openmls_traits =0.7.0-rc.1`, `ed25519-dalek 3`; `cargo tree` shows no `crypto-bigint` 0.5 and no `curve25519-dalek` 4.x | removed |
+| `cargo deny check` in `v2/spikes/e2ee` with the RUSTSEC-2026-0387 and RUSTSEC-2026-0620 ignores deleted (`ignore = []`) | **advisories ok, bans ok, licenses ok, sources ok** |
+| `v2/spikes/e2ee` `cargo test --locked -- --include-ignored` (libsignal t01–t10, MLS g01–g08, server s01–s06 and m01–m03), clippy `-D warnings` | **27 passed**, clean |
+| `sha2` 0.11.2 was yanked upstream; both workspaces moved to 0.11.3 | cargo-deny clean |
+| Still open | OpenMLS 0.10 is a release candidate: production needs the stable 0.10.0 / 0.7.0 releases and a re-run |
+

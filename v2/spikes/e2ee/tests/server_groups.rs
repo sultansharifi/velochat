@@ -189,7 +189,7 @@ async fn new_device(db: &TestDb, account: Uuid) -> Dev {
         .expect("session")
         .access
         .value;
-    let signer = Ed(ed25519_dalek::SigningKey::generate(&mut rand_core06::OsRng));
+    let signer = Ed(ed25519_dalek::SigningKey::from_bytes(&rand::random()));
     let credential = CredentialWithKey {
         // The leaf names (account, device number); clients check it.
         credential: BasicCredential::new(format!("{account}:{number}").into_bytes()).into(),
@@ -622,6 +622,8 @@ fn group_token(d: &Dev) -> Vec<u8> {
         .expect("group")
         .export_secret(d.provider.crypto(), DS_TOKEN_LABEL, &[], 32)
         .expect("export")
+        .as_slice()
+        .to_vec()
 }
 
 /// The token of the epoch the pending commit moves to.
@@ -633,6 +635,8 @@ fn next_token(d: &Dev) -> Vec<u8> {
         .expect("pending")
         .export_secret(d.provider.crypto(), DS_TOKEN_LABEL, &[], 32)
         .expect("export")
+        .as_slice()
+        .to_vec()
 }
 
 /// The anonymous group write: no bearer, only the group token.
