@@ -15,7 +15,7 @@ No requirement is "Implemented" or "Verified" yet. Standards references are chap
 | SR-C06 | CSPRNG only (OS RNG via library); lint bans non-CSPRNG in crypto paths | ASVS V11 | 1 | CI rule | Designed |
 | SR-C07 | Attachments encrypted client-side AES-256-GCM, digest verified before decode | ASVS V11/V5 | 2 | Tests | Designed |
 | SR-C08 | Calls use frame-level E2EE; SFU never receives keys | ASVS V11 | 4 | Packet capture on SFU shows ciphertext frames | Designed |
-| SR-C09 | Backups encrypted with 256-bit user recovery key; server cannot decrypt | ASVS V11 | 3 | Restore test without key fails | Designed |
+| SR-C09 | Backups encrypted with 256-bit user recovery key; server cannot decrypt | ASVS V11 | 3 | Restore test without key fails | Client implemented, tested (b01–b05); server storage pending |
 | **Keys** |||||
 | SR-K01 | Device private keys non-exportable where OS supports; local DB key wrapped by keystore | MASVS-STORAGE | 2 | MASTG tests | Designed |
 | SR-K02 | Server operational secrets in SOPS/Vault; none in repo, images or logs | ASVS V13 | 1 | gitleaks, image scan | Designed |
