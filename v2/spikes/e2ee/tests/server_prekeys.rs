@@ -2875,3 +2875,92 @@ async fn s12_username_lookup_is_exact_and_limited() {
 
     db.drop_db().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s13_account_export_holds_what_the_server_stores_and_no_secrets() {
+    let db = TestDb::new().await;
+    let dir = tempfile::tempdir().expect("dir");
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        keys_db_role: Some("keys_svc".into()),
+        delivery_db_role: Some("delivery_svc".into()),
+        backup_dir: Some(dir.path().to_path_buf()),
+        ..Config::default()
+    };
+    let app = router(AppState::new(cfg).expect("state"));
+    let mut alice = user(&db, "alice").await;
+    let bob = user(&db, "bob").await;
+
+    let (st, _) = call(&app, "GET", "/v1/account/export", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // Real state: prekeys, a push token, a queued message, a backup.
+    let keys = make_prekeys(&mut alice, 4, 2).await;
+    let (st, _) = call(&app, "PUT", "/v1/keys", Some(&alice.token), Some(keys)).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let push = format!("fcm-SECRET-{}", "p".repeat(40));
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/push",
+        Some(&alice.token),
+        Some(json!({"platform": "fcm", "token": push})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let secret_payload = B64.encode(b"SECRET MESSAGE BODY");
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&bob.token),
+        Some(json!({
+            "recipient": alice.account,
+            "messages": [{"device_id": alice.device, "payload": secret_payload}],
+            "idempotency_key": B64.encode(Uuid::new_v4().as_bytes()),
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let mut backup = b"VCBK\x01".to_vec();
+    backup.extend_from_slice(&[1u8; 1000]);
+    let (st, _) = raw(&app, "PUT", "/v1/backup", Some(&alice.token), backup).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+
+    let (st, doc) = call(&app, "GET", "/v1/account/export", Some(&alice.token), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(doc["format"], "velochat-account-export-v1");
+    assert_eq!(doc["account"]["id"], json!(alice.account));
+    assert_eq!(doc["account"]["username"], "alice_user");
+    let dev = &doc["devices"][0];
+    assert_eq!(dev["id"], json!(alice.device));
+    assert_eq!(dev["one_time_prekeys"], 4);
+    assert_eq!(dev["queued_envelopes"], 1);
+    assert_eq!(dev["push"]["platform"], "fcm");
+    // Public keys are standard base64, byte for byte what the device uploaded.
+    let ik = alice.store.get_identity_key_pair().await.expect("ik");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(dev["identity_key"].as_str().expect("ik"))
+            .expect("base64"),
+        ik.identity_key().serialize().to_vec()
+    );
+    assert_eq!(doc["encrypted_backup"]["size_bytes"], 1005);
+    assert_eq!(doc["sessions"].as_array().expect("sessions").len(), 1);
+
+    // Nothing secret and nothing of Bob's.
+    let text = doc.to_string();
+    for (what, leak) in [
+        ("the push token", push.clone()),
+        ("message content", "SECRET MESSAGE".to_owned()),
+        ("the sealed payload", secret_payload.clone()),
+        ("the access token", alice.token.clone()),
+        ("Bob's account id", bob.account.to_string()),
+        ("Bob's device id", bob.device.to_string()),
+    ] {
+        assert!(!text.contains(&leak), "export contains {what}");
+    }
+    db.drop_db().await;
+}

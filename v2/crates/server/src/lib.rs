@@ -8,6 +8,7 @@
 //! libsignal prekey directory and store-and-forward delivery of opaque
 //! end-to-end encrypted envelopes. Encryption happens only on clients.
 
+pub mod account_api;
 pub mod app;
 pub mod attachments;
 pub mod backups;
