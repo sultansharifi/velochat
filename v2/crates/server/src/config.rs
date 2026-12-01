@@ -62,6 +62,12 @@ pub struct Config {
     /// Exact web origins allowed to call the API from a browser (CORS).
     /// Empty means no cross-origin access. Wildcards are never accepted.
     pub allowed_origins: Vec<url::Url>,
+    /// Directory for encrypted attachment blobs (`VELOCHAT_ATTACHMENT_DIR`).
+    pub attachment_dir: Option<std::path::PathBuf>,
+    /// How long blobs are kept (`VELOCHAT_ATTACHMENT_TTL_DAYS`, 1..=90).
+    pub attachment_ttl: Duration,
+    /// Request timeout for attachment uploads and downloads.
+    pub attachment_timeout: Duration,
 }
 
 /// Server certificate (signed offline by the trust root that apps pin) and
@@ -95,6 +101,9 @@ impl Default for Config {
             sender_cert: None,
             webauthn: None,
             allowed_origins: Vec::new(),
+            attachment_dir: None,
+            attachment_ttl: Duration::from_secs(30 * 24 * 3600),
+            attachment_timeout: Duration::from_secs(120),
         }
     }
 }
@@ -180,6 +189,20 @@ impl Config {
                     reason: "VELOCHAT_RP_ID and VELOCHAT_RP_ORIGIN must be set together".into(),
                 })
             }
+        }
+        if let Some(v) = get("VELOCHAT_ATTACHMENT_DIR") {
+            let p = std::path::PathBuf::from(&v);
+            if !p.is_absolute() {
+                return Err(ConfigError::Invalid {
+                    name: "VELOCHAT_ATTACHMENT_DIR",
+                    reason: "expected an absolute path".into(),
+                });
+            }
+            cfg.attachment_dir = Some(p);
+        }
+        if let Some(v) = get("VELOCHAT_ATTACHMENT_TTL_DAYS") {
+            let days: u64 = parse_in_range("VELOCHAT_ATTACHMENT_TTL_DAYS", &v, 1, 90)?;
+            cfg.attachment_ttl = Duration::from_secs(days * 24 * 3600);
         }
         if let Some(v) = get("VELOCHAT_ALLOWED_ORIGINS") {
             cfg.allowed_origins = v

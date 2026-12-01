@@ -13,8 +13,10 @@
 		# Bound slow-client attacks.
 		timeouts {
 			read_header 10s
-			read_body 15s
-			write 30s
+			# Long enough for a 25 MiB attachment on a slow mobile link; slow
+			# headers (the classic slow-client attack) are still cut at 10s.
+			read_body 2m
+			write 2m
 			idle 2m
 		}
 	}
@@ -33,6 +35,19 @@
 		Referrer-Policy no-referrer
 		-Server
 		-Via
+	}
+
+	# Encrypted attachment blobs: the only large bodies (velochat-attachment
+	# MAX_BLOB is 26,881,362 bytes).
+	@attachments path /v1/attachments /v1/attachments/*
+	handle @attachments {
+		request_body {
+			max_size 26881362
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up -X-Real-IP
+		}
 	}
 
 	# Only the API surface is exposed; everything else is 404 at the edge.

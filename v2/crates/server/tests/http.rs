@@ -295,3 +295,71 @@ async fn cors_headers_on_actual_response_for_allowed_origin() {
         .unwrap()
         .contains("x-request-id"));
 }
+
+#[tokio::test]
+async fn attachments_unconfigured_503_download_is_anonymous_and_uniform_404() {
+    let res = app_with(Config::default())
+        .oneshot(req(
+            "GET",
+            "/v1/attachments/0123456789abcdef0123456789abcdef",
+            Body::empty(),
+            [10, 0, 0, 1],
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with(Config {
+        attachment_dir: Some(dir.path().to_path_buf()),
+        ..Config::default()
+    });
+    let id = "0123456789abcdef0123456789abcdef";
+    let blob = vec![9u8; velochat_attachment::padded_len(70_000) + 28];
+    std::fs::write(dir.path().join(id), &blob).unwrap();
+    let res = app
+        .clone()
+        .oneshot(req(
+            "GET",
+            &format!("/v1/attachments/{id}"),
+            Body::empty(),
+            [10, 0, 0, 1],
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "application/octet-stream");
+    assert_eq!(res.headers()["cache-control"], "no-store");
+    let got = res.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(got.as_ref(), blob.as_slice());
+    for bad in [
+        "ffffffffffffffffffffffffffffffff",
+        "..%2F..%2Fetc%2Fpasswd",
+        "x",
+    ] {
+        let res = app
+            .clone()
+            .oneshot(req(
+                "GET",
+                &format!("/v1/attachments/{bad}"),
+                Body::empty(),
+                [10, 0, 0, 1],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{bad}");
+        assert_eq!(json(res).await["error"], "not_found");
+    }
+    // Upload needs an account; without a session store it is unavailable,
+    // never accepted anonymously.
+    let res = app
+        .oneshot(req(
+            "POST",
+            "/v1/attachments",
+            Body::from(blob),
+            [10, 0, 0, 1],
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
