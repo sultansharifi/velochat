@@ -2338,3 +2338,98 @@ async fn s09_content_free_push_end_to_end() {
         .is_empty());
     db.drop_db().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s10_encrypted_backup_storage_end_to_end() {
+    let db = TestDb::new().await;
+    let dir = tempfile::tempdir().expect("dir");
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        keys_db_role: Some("keys_svc".into()),
+        delivery_db_role: Some("delivery_svc".into()),
+        backup_dir: Some(dir.path().to_path_buf()),
+        ..Config::default()
+    };
+    let app = router(AppState::new(cfg).expect("state"));
+    let alice = user(&db, "alice").await;
+    let bob = user(&db, "bob").await;
+
+    // Stands in for a sealed client backup: right header, opaque body,
+    // 2 MiB (above the 64 KiB limit of the other JSON routes).
+    let mut backup = b"VCBK\x01".to_vec();
+    let mut body = vec![0u8; 2 << 20];
+    OsRng.try_fill_bytes(&mut body).expect("rng");
+    backup.extend_from_slice(&body);
+
+    // Never without an account.
+    let (st, _) = raw(&app, "PUT", "/v1/backup", None, backup.clone()).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = raw(&app, "GET", "/v1/backup", Some("bogus"), Vec::new()).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = raw(&app, "GET", "/v1/backup", Some(&alice.token), Vec::new()).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _) = raw(
+        &app,
+        "PUT",
+        "/v1/backup",
+        Some(&alice.token),
+        backup.clone(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+
+    // Alice's new phone (another device of the same account) fetches it.
+    let phone = device(&db, alice.account, 2).await;
+    let (st, got) = raw(&app, "GET", "/v1/backup", Some(&phone.token), Vec::new()).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(got, backup);
+    // Bob only ever sees his own (none).
+    let (st, _) = raw(&app, "GET", "/v1/backup", Some(&bob.token), Vec::new()).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // One file, named by the account id, holding exactly the uploaded bytes.
+    let files: Vec<String> = std::fs::read_dir(dir.path())
+        .expect("ls")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(files, vec![alice.account.to_string()]);
+    assert_eq!(
+        std::fs::read(dir.path().join(alice.account.to_string())).expect("read"),
+        backup
+    );
+
+    // Refused uploads keep the stored backup.
+    let (st, _) = raw(
+        &app,
+        "PUT",
+        "/v1/backup",
+        Some(&alice.token),
+        b"not a backup at all, really.....".to_vec(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let mut huge = b"VCBK\x01".to_vec();
+    huge.resize(64 * 1024 * 1024 + 1, 0);
+    let (st, _) = raw(&app, "PUT", "/v1/backup", Some(&alice.token), huge).await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+    let (_, got) = raw(&app, "GET", "/v1/backup", Some(&alice.token), Vec::new()).await;
+    assert_eq!(got, backup);
+
+    // A newer backup replaces the old one; then the user deletes it.
+    let mut newer = b"VCBK\x01".to_vec();
+    newer.extend_from_slice(&[7u8; 4096]);
+    let (st, _) = raw(&app, "PUT", "/v1/backup", Some(&phone.token), newer.clone()).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, got) = raw(&app, "GET", "/v1/backup", Some(&alice.token), Vec::new()).await;
+    assert_eq!(got, newer);
+    let (st, _) = raw(&app, "DELETE", "/v1/backup", Some(&alice.token), Vec::new()).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = raw(&app, "GET", "/v1/backup", Some(&phone.token), Vec::new()).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert_eq!(std::fs::read_dir(dir.path()).expect("ls").count(), 0);
+
+    db.drop_db().await;
+}

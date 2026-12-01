@@ -66,7 +66,11 @@ pub struct Config {
     pub attachment_dir: Option<std::path::PathBuf>,
     /// How long blobs are kept (`VELOCHAT_ATTACHMENT_TTL_DAYS`, 1..=90).
     pub attachment_ttl: Duration,
-    /// Request timeout for attachment uploads and downloads.
+    /// Directory for encrypted backups, one per account (`VELOCHAT_BACKUP_DIR`).
+    pub backup_dir: Option<std::path::PathBuf>,
+    /// A backup not refreshed for this long is deleted (`VELOCHAT_BACKUP_TTL_DAYS`).
+    pub backup_ttl: Duration,
+    /// Request timeout for attachment and backup uploads and downloads.
     pub attachment_timeout: Duration,
     /// Google service-account JSON for FCM (`VELOCHAT_FCM_SERVICE_ACCOUNT_FILE`).
     pub fcm_service_account_file: Option<std::path::PathBuf>,
@@ -118,6 +122,8 @@ impl Default for Config {
             attachment_dir: None,
             attachment_ttl: Duration::from_secs(30 * 24 * 3600),
             attachment_timeout: Duration::from_secs(120),
+            backup_dir: None,
+            backup_ttl: Duration::from_secs(90 * 24 * 3600),
             fcm_service_account_file: None,
             apns: None,
         }
@@ -219,6 +225,13 @@ impl Config {
         if let Some(v) = get("VELOCHAT_ATTACHMENT_TTL_DAYS") {
             let days: u64 = parse_in_range("VELOCHAT_ATTACHMENT_TTL_DAYS", &v, 1, 90)?;
             cfg.attachment_ttl = Duration::from_secs(days * 24 * 3600);
+        }
+        if let Some(v) = get("VELOCHAT_BACKUP_DIR") {
+            cfg.backup_dir = Some(absolute("VELOCHAT_BACKUP_DIR", &v)?);
+        }
+        if let Some(v) = get("VELOCHAT_BACKUP_TTL_DAYS") {
+            let days: u64 = parse_in_range("VELOCHAT_BACKUP_TTL_DAYS", &v, 7, 365)?;
+            cfg.backup_ttl = Duration::from_secs(days * 24 * 3600);
         }
         if let Some(v) = get("VELOCHAT_FCM_SERVICE_ACCOUNT_FILE") {
             cfg.fcm_service_account_file = Some(absolute("VELOCHAT_FCM_SERVICE_ACCOUNT_FILE", &v)?);

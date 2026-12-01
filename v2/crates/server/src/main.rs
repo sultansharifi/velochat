@@ -84,6 +84,22 @@ async fn main() {
             });
         }
     }
+    match &state.backups {
+        None => tracing::warn!("VELOCHAT_BACKUP_DIR not set: backup endpoints will answer 503"),
+        Some(store) => {
+            let store = store.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+                loop {
+                    tick.tick().await;
+                    match store.sweep(std::time::SystemTime::now()).await {
+                        Ok(n) => tracing::info!(removed = n, "backup sweep"),
+                        Err(e) => tracing::error!(error = %e, "backup sweep failed"),
+                    }
+                }
+            });
+        }
+    }
     let app = router(state);
 
     let listener = match tokio::net::TcpListener::bind(bind).await {

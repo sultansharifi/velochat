@@ -44,6 +44,8 @@ pub struct AppState {
     pub webauthn: Option<Arc<Webauthn>>,
     /// `None` without `VELOCHAT_ATTACHMENT_DIR`: attachment routes answer 503.
     pub attachments: Option<Arc<crate::attachments::AttachmentStore>>,
+    /// `None` without `VELOCHAT_BACKUP_DIR`: backup routes answer 503.
+    pub backups: Option<Arc<crate::backups::BackupStore>>,
     /// `None` without FCM/APNs credentials: no wake-ups are sent.
     pub pusher: Option<Arc<crate::push::Pusher>>,
 }
@@ -95,6 +97,12 @@ impl AppState {
                 config.attachment_ttl,
             ))
         });
+        let backups = config.backup_dir.as_ref().map(|dir| {
+            Arc::new(crate::backups::BackupStore::new(
+                dir.clone(),
+                config.backup_ttl,
+            ))
+        });
         let sender_certs = config
             .sender_cert
             .as_ref()
@@ -109,6 +117,7 @@ impl AppState {
             sender_certs,
             webauthn,
             attachments,
+            backups,
             pusher: None,
         }
     }
@@ -248,6 +257,18 @@ pub fn router(state: AppState) -> Router {
                 .layer(DefaultBodyLimit::max(crate::attachments::MAX_BLOB))
                 .layer(tower_http::limit::RequestBodyLimitLayer::new(
                     crate::attachments::MAX_BLOB,
+                ))
+                .layer(TimeoutLayer::with_status_code(
+                    StatusCode::REQUEST_TIMEOUT,
+                    cfg.attachment_timeout,
+                )),
+        )
+        // Encrypted backups: up to 64 MiB each, same timeout as attachments.
+        .merge(
+            crate::backups::routes()
+                .layer(DefaultBodyLimit::max(crate::backups::MAX_BACKUP))
+                .layer(tower_http::limit::RequestBodyLimitLayer::new(
+                    crate::backups::MAX_BACKUP,
                 ))
                 .layer(TimeoutLayer::with_status_code(
                     StatusCode::REQUEST_TIMEOUT,
