@@ -26,7 +26,7 @@ url = "2"
 getrandom = "0.3"
 
 [dev-dependencies]
-velochat-server = { path = "../server" }
+velochat-server = { path = "../server", version = "0.1.0" }
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "sync"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
@@ -34,4 +34,4 @@ tempfile = "3"
 libsignal-protocol = { version = "0.1.0", git = "https://github.com/signalapp/libsignal", tag = "v0.108.7" }
 rand = "0.9"
 ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
-velochat-attachment = { path = "../attachment" }
+velochat-attachment = { path = "../attachment", version = "0.1.0" }
