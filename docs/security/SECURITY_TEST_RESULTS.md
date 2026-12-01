@@ -180,3 +180,14 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | clippy `-D warnings`, cargo-deny (adds openmls_memory_storage 0.7.0-rc.1, pinned like the spike) | clean |
 | Not yet covered | message history, Android/iOS keystore bindings |
 
+
+## v2 — Phase 2 IP address metadata, 2026-12-01
+See [IP_METADATA.md](IP_METADATA.md).
+| Check | Result |
+|---|---|
+| `crates/server/tests/no_ip_logs.rs`: four requests with a peer IP, an `X-Forwarded-For` IP, a bearer token and `?token=` (healthz, unknown route, session route without database, and one rate-limited), logged at TRACE level; asserts something was logged and that neither IP nor the token appears. Mutation check: adding the peer address to the request span makes it fail | **1 passed** |
+| `rate_limit` unit test: two addresses in one IPv6 /64 share a bucket, another /64 does not, `::ffff:a.b.c.d` counts as `a.b.c.d` | **passed** (5 rate-limit tests) |
+| Full server suite `cargo test -p velochat-server`, clippy `-D warnings`, fmt | pass |
+| `node --test scripts/ice-policy.test.mjs`: with TURN the config is relay-only and contains no STUN URL; STUN-only config is unchanged; malformed input does not throw | **4 passed** |
+| Web app lint, typecheck, build | pass |
+| Caddy access log check | runs in CI only (the `edge` job); see the pull request |

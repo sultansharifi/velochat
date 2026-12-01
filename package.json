@@ -9,6 +9,7 @@
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p ./jsconfig.json",
+    "test:unit": "node --test scripts/ice-policy.test.mjs",
     "test:smoke": "node scripts/smoke-test.mjs",
     "preview": "vite preview"
   },
