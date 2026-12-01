@@ -116,6 +116,10 @@ impl EncryptedStore {
         if m.body.len() > MAX_BODY {
             return Err(StoreError::TooLarge);
         }
+        // Messages from a blocked conversation never reach the store.
+        if self.state_of(&m.conversation)? == crate::ConversationState::Blocked {
+            return Ok(false);
+        }
         let n = self.conn.execute(
             "insert into messages (conversation, id, sender, sent_at, received_at, expires_at, body)
              values (?1, ?2, ?3, ?4, ?5, ?6, ?7)

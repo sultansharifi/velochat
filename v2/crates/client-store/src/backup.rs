@@ -203,6 +203,8 @@ const BACKUP_SCHEMA: &str = "
     create table bk.local_identity (id integer primary key check (id = 1), key_pair blob not null);
     create table bk.identities (address text primary key, identity_key blob not null);
     create table bk.verified (address text primary key, identity_key blob not null);
+    create table bk.conversations (
+      conversation blob primary key, state integer not null, updated_at integer not null) without rowid;
     create table bk.messages (
       conversation blob not null,
       id blob not null check (length(id) = 16),
@@ -235,6 +237,7 @@ impl crate::EncryptedStore {
                 "insert into bk.local_identity select id, key_pair from main.local_identity;
                  insert into bk.identities select address, identity_key from main.identities;
                  insert into bk.verified select address, identity_key from main.verified;
+                 insert into bk.conversations select conversation, state, updated_at from main.conversations;
                  insert into bk.messages
                    select conversation, id, sender, sent_at, received_at, body
                    from main.messages where expires_at is null;",
@@ -292,6 +295,9 @@ impl crate::EncryptedStore {
             tx.execute_batch(
                 "insert into main.identities select address, identity_key from bk.identities;
                  insert into main.verified select address, identity_key from bk.verified;
+                 insert into main.conversations
+                   select conversation, state, updated_at from bk.conversations
+                   where state in (0, 1, 2);
                  insert into main.messages
                    (conversation, id, sender, sent_at, received_at, expires_at, body)
                    select conversation, id, sender, sent_at, received_at, null, body

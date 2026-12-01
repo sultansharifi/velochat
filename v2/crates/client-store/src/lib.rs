@@ -31,16 +31,18 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 mod backup;
 mod history;
+mod requests;
 mod safety;
 pub use backup::{RecoveryKey, MAX_BACKUP};
 pub use history::{Cursor, StoredMessage, MAX_BODY};
+pub use requests::ConversationState;
 pub use safety::{compare_scanned, safety_number, SafetyNumber, Verification};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 type SignalResult<T> = Result<T, SignalProtocolError>;
 
 /// Schema version written to `PRAGMA user_version`.
-const SCHEMA_VERSION: i32 = 4;
+const SCHEMA_VERSION: i32 = 5;
 
 /// The raw 32-byte SQLCipher key. Zeroized on drop; never printed.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
@@ -225,6 +227,10 @@ fn migrate(conn: &Connection) -> Result<(), StoreError> {
         }
         3 => {
             conn.execute_batch(safety::SCHEMA_V4)?;
+            migrate(conn)
+        }
+        4 => {
+            conn.execute_batch(requests::SCHEMA_V5)?;
             Ok(())
         }
         SCHEMA_VERSION => Ok(()),
