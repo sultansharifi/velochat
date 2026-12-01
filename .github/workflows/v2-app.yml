@@ -1,8 +1,8 @@
 name: v2 app (Flutter + Rust core)
 
-# Builds and tests the V2 Flutter app. Produces a test APK as a workflow
-# artifact (debug-signed, not a store release, no server baked in unless a
-# later step adds one). Nothing is deployed from here.
+# Builds and tests the V2 Flutter app. Produces a test APK (not a store
+# release, no server baked in) and, on main, publishes it to the
+# v2-android-preview pre-release. Nothing is deployed to a server from here.
 on:
   push:
     branches: [main]
@@ -88,8 +88,8 @@ jobs:
             xvfb-run -a flutter test integration_test -d linux'
 
   android:
-    # Test APK for arm64 phones. Debug-signed: anyone can build the same APK,
-    # so it must never be offered as an official release.
+    # Test APK for arm64 phones. Signed with a TEST key (or the debug key on
+    # pull requests); it is a pre-release for testers, never a store release.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -115,20 +115,78 @@ jobs:
           tar xf flutter.tar.xz && rm flutter.tar.xz
           echo "${{ runner.temp }}/flutter/bin" >> "$GITHUB_PATH"
       - name: Build APK
+        env:
+          # The stable test signing key exists only as an encrypted secret and
+          # is never given to pull-request builds.
+          KEYSTORE_B64: ${{ github.event_name != 'pull_request' && secrets.V2_PREVIEW_KEYSTORE_B64 || '' }}
+          VELOCHAT_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.V2_PREVIEW_KEYSTORE_PASSWORD || '' }}
+          VELOCHAT_KEY_ALIAS: velochat-preview
         run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            umask 077
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/preview.jks"
+            export VELOCHAT_KEYSTORE_FILE="$RUNNER_TEMP/preview.jks"
+            echo "Signing with the stable preview key"
+          else
+            echo "No preview key: signing with the debug key"
+          fi
+          unset KEYSTORE_B64
           flutter config --no-analytics
           flutter pub get --enforce-lockfile
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           flutter build apk --release --target-platform android-arm64
-      - name: Checksum
+          rm -f "$RUNNER_TEMP/preview.jks"
+      - name: Checksum and signing certificate
         run: |
           cd build/app/outputs/flutter-apk
           mv app-release.apk velochat-v2-test-arm64.apk
           sha256sum velochat-v2-test-arm64.apk | tee velochat-v2-test-arm64.apk.sha256
+          # The certificate fingerprint goes into assetlinks.json on the
+          # server (bootstrap.sh --apk-sha256) so passkeys work.
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)"
+          "$apksigner" verify --print-certs velochat-v2-test-arm64.apk \
+            | grep -i 'SHA-256' | tee velochat-v2-test-arm64.apk.cert
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: velochat-v2-test-apk
           path: |
             v2/app/build/app/outputs/flutter-apk/velochat-v2-test-arm64.apk
             v2/app/build/app/outputs/flutter-apk/velochat-v2-test-arm64.apk.sha256
+            v2/app/build/app/outputs/flutter-apk/velochat-v2-test-arm64.apk.cert
           retention-days: 14
+
+  publish:
+    # One permanent download link for the newest main-branch test APK:
+    # https://github.com/sultansharifi/velochat/releases/download/v2-android-preview/velochat-v2-arm64.apk
+    # Only after both jobs passed. Pull requests never publish.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [linux, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish to the v2-android-preview release
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n velochat-v2-test-apk -D apk
+          cd apk || exit 1
+          mv velochat-v2-test-arm64.apk velochat-v2-arm64.apk
+          sha256sum velochat-v2-arm64.apk > velochat-v2-arm64.apk.sha256
+          cert="$(cat velochat-v2-test-arm64.apk.cert)"
+          notes="$(printf '%s\n\n%s\n\n%s\n%s\n%s' \
+            "Velochat V2 test build for Android phones (arm64), from commit ${GITHUB_SHA::12}. Install velochat-v2-arm64.apk and allow 'Install unknown apps'." \
+            "TEST BUILD: not reviewed or audited; no server is built in yet, so sign-up works only against a test server." \
+            "SHA-256 of the APK: $(cut -d' ' -f1 velochat-v2-arm64.apk.sha256)" \
+            "Signing certificate: $cert" \
+            "Built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")"
+          if gh release view v2-android-preview >/dev/null 2>&1; then
+            gh release upload v2-android-preview velochat-v2-arm64.apk velochat-v2-arm64.apk.sha256 --clobber
+            gh release edit v2-android-preview --notes "$notes"
+          else
+            gh release create v2-android-preview velochat-v2-arm64.apk velochat-v2-arm64.apk.sha256 \
+              --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Velochat V2 Android (test build)" --notes "$notes"
+          fi

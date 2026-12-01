@@ -29,11 +29,27 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        // Stable TEST key, given by CI from an encrypted secret on main-branch
+        // builds only. With it, a new APK installs over the old one (keeping
+        // the account) and Android passkeys can be bound to the app. Without
+        // it (pull requests, local builds) the debug key is used. A store
+        // release needs a separate key kept offline.
+        val ks = System.getenv("VELOCHAT_KEYSTORE_FILE")
+        if (!ks.isNullOrEmpty()) {
+            create("preview") {
+                storeFile = file(ks)
+                storePassword = System.getenv("VELOCHAT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("VELOCHAT_KEY_ALIAS")
+                keyPassword = System.getenv("VELOCHAT_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Test builds only: signed with the debug key. Store releases
-            // need a real signing key kept outside the repository.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("preview")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }
