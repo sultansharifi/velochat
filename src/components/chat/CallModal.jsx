@@ -136,9 +136,11 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
 
     setStep('sending call');
 
+    const callee = (contactEmail || '').trim().toLowerCase();
+    if (!callee) throw new Error('This chat has no one else to call.');
     const signal = await client.entities.CallSignal.create({
-      caller_email: currentUser.email,
-      callee_email: contactEmail,
+      caller_email: (currentUser.email || '').toLowerCase(),
+      callee_email: callee,
       caller_name: currentUser.full_name || currentUser.email,
       callee_name: contactName,
       call_type: type,
