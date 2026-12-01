@@ -28,6 +28,15 @@ same approach Signal's apps use.
   and on every open, so a killed app still loses them (h03). With
   `secure_delete`, deleted and expired text is gone even from free pages:
   the test decrypts every page with the key and searches it (h05).
+* Safety numbers (`safety_number`, `compare_scanned`): libsignal's
+  fingerprint, version 2, 5200 iterations, over both account ids and
+  identity keys: 60 digits and a QR payload, checked against libsignal's
+  test vector (sf01, sf02). A server that swaps a contact's key after first
+  contact is refused (`UntrustedIdentity`), also after a restart, and a swap
+  before first contact makes the two phones' numbers differ (sf03).
+  Verification state (`mark_verified`, `verification`,
+  `accept_new_identity`, `clear_verified`) persists; after a key change the
+  contact shows "changed since verified" until verified again (sf04).
 * The store refuses to run on a SQLite build without SQLCipher, and checks
   it runs SQLite >= 3.54 (RUSTSEC-2026-0459) on OpenSSL (st06).
 

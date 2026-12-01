@@ -198,3 +198,9 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `v2/crates/client-store` `cargo test --locked`: h01 history survives restart, newest first, keyset paging including equal timestamps, conversations kept apart. h02 a duplicate delivery does not overwrite the first copy; bodies over 64 KiB refused; Debug output hides body and sender. h03 a disappearing message is not returned after its time even before purge; one that expired while the app was closed is deleted on open; `next_expiry` and `purge_expired`. h04 delete one message and a whole conversation, across restart. h05 the test decrypts every SQLCipher page with the key (control: the messages are found, and not in the raw file); after delete, purge and checkpoint, the deleted and expired text is in no page, free pages included. Mutation check: with `secure_delete` off, h05 fails | **5 passed** (13 store tests in total) |
 | clippy `-D warnings`, cargo-deny | clean |
 | Not yet covered | attachments, encrypted backup with the recovery key, Android/iOS keystore bindings |
+
+## v2 — Phase 2 safety numbers and key-swap detection, 2026-12-01
+| Check | Result |
+|---|---|
+| `v2/crates/client-store` `cargo test --locked`: sf01 both phones show the same 60 digits and each QR matches the other's, never its own or garbage. sf02 libsignal's fingerprint test vector (digits and version 2 QR encoding). sf03 **malicious-server key swap**: after first contact the server serves a bundle with another validly signed identity key for the contact; the store refuses it with `UntrustedIdentity`, also after a restart; a swap before first contact makes the two safety numbers and QR codes differ. sf04 verification persists across restart; verifying a key that is not the saved one is refused; after a key change the new key is refused until accepted, then shows "changed since verified" (also after restart) until verified again | **4 passed** (17 store tests in total) |
+| clippy `-D warnings`, cargo-deny | clean |
