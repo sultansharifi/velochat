@@ -1984,3 +1984,357 @@ async fn s08_encrypted_attachment_end_to_end() {
     assert_eq!(st, StatusCode::NOT_FOUND);
     db.drop_db().await;
 }
+
+/// What the fake FCM/APNs server saw.
+#[derive(Default)]
+struct PushLog {
+    token_exchanges: usize,
+    fcm: Vec<(String, Value)>,
+    apns: Vec<(String, axum::http::HeaderMap, Value)>,
+}
+
+/// Decode an application/x-www-form-urlencoded body.
+fn url_form(body: &str) -> std::collections::HashMap<String, String> {
+    let dec = |s: &str| {
+        let b = s.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < b.len() {
+            match b[i] {
+                b'+' => out.push(b' '),
+                b'%' => {
+                    out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).expect("hex"));
+                    i += 2;
+                }
+                c => out.push(c),
+            }
+            i += 1;
+        }
+        String::from_utf8(out).expect("utf8")
+    };
+    body.split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .map(|(k, v)| (dec(k), dec(v)))
+        .collect()
+}
+
+fn openssl_key(args: &[&str]) -> (String, String) {
+    let dir = tempfile::tempdir().expect("dir");
+    let key = dir.path().join("k.pem");
+    let ok = std::process::Command::new("openssl")
+        .args(["genpkey", "-out"])
+        .arg(&key)
+        .args(args)
+        .status()
+        .expect("openssl")
+        .success();
+    assert!(ok, "openssl genpkey");
+    let public = std::process::Command::new("openssl")
+        .args(["pkey", "-pubout", "-in"])
+        .arg(&key)
+        .output()
+        .expect("openssl pubout");
+    (
+        std::fs::read_to_string(&key).expect("read"),
+        String::from_utf8(public.stdout).expect("utf8"),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s09_content_free_push_end_to_end() {
+    use axum::extract::{Path as AxPath, State as AxState};
+    use axum::http::HeaderMap as Hm;
+    use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
+    use std::sync::{Arc, Mutex};
+    use velochat_server::push::{self, ApnsConfig, FcmConfig, Pusher};
+
+    // Fresh keys for this run (never committed): RSA for the Google service
+    // account, P-256 for the APNs .p8 key.
+    let (rsa_key, rsa_pub) =
+        openssl_key(&["-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"]);
+    let (ec_key, ec_pub) =
+        openssl_key(&["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256"]);
+
+    // Fake Google OAuth + FCM + APNs on one local port.
+    let log = Arc::new(Mutex::new(PushLog::default()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let token_uri = format!("{base}/token");
+    let (rsa_pub2, token_uri2) = (rsa_pub.clone(), token_uri.clone());
+    let fake = axum::Router::new()
+        .route(
+            "/token",
+            axum::routing::post(
+                move |AxState(log): AxState<Arc<Mutex<PushLog>>>, body: String| {
+                    let (rsa_pub, token_uri) = (rsa_pub2.clone(), token_uri2.clone());
+                    async move {
+                        let form: std::collections::HashMap<String, String> =
+                            url_form(&body);
+                        assert_eq!(
+                            form["grant_type"],
+                            "urn:ietf:params:oauth:grant-type:jwt-bearer"
+                        );
+                        let mut v = Validation::new(Algorithm::RS256);
+                        v.set_audience(&[token_uri.as_str()]);
+                        let claims = decode::<Value>(
+                            &form["assertion"],
+                            &DecodingKey::from_rsa_pem(rsa_pub.as_bytes()).expect("pub"),
+                            &v,
+                        )
+                        .expect("service-account JWT verifies with the public key")
+                        .claims;
+                        assert_eq!(claims["iss"], "velochat-push@test.iam.gserviceaccount.com");
+                        assert_eq!(
+                            claims["scope"],
+                            "https://www.googleapis.com/auth/firebase.messaging"
+                        );
+                        log.lock().expect("lock").token_exchanges += 1;
+                        axum::Json(json!({"access_token": "ya29.fake", "expires_in": 3600, "token_type": "Bearer"}))
+                    }
+                },
+            ),
+        )
+        .route(
+            "/v1/projects/velochat-test/messages:send",
+            axum::routing::post(
+                |AxState(log): AxState<Arc<Mutex<PushLog>>>, headers: Hm, axum::Json(body): axum::Json<Value>| async move {
+                    let auth = headers["authorization"].to_str().expect("auth").to_owned();
+                    let dead = body["message"]["token"].as_str().is_some_and(|t| t.starts_with("dead"));
+                    log.lock().expect("lock").fcm.push((auth, body));
+                    if dead {
+                        (StatusCode::NOT_FOUND, axum::Json(json!({"error": {"status": "NOT_FOUND", "details": [{"errorCode": "UNREGISTERED"}]}})))
+                    } else {
+                        (StatusCode::OK, axum::Json(json!({"name": "projects/velochat-test/messages/1"})))
+                    }
+                },
+            ),
+        )
+        .route(
+            "/3/device/{token}",
+            axum::routing::post(
+                |AxState(log): AxState<Arc<Mutex<PushLog>>>, AxPath(token): AxPath<String>, headers: Hm, axum::Json(body): axum::Json<Value>| async move {
+                    log.lock().expect("lock").apns.push((token, headers, body));
+                    StatusCode::OK
+                },
+            ),
+        )
+        .with_state(log.clone());
+    tokio::spawn(async move { axum::serve(listener, fake).await.expect("serve") });
+
+    let sa = json!({
+        "type": "service_account",
+        "project_id": "velochat-test",
+        "client_email": "velochat-push@test.iam.gserviceaccount.com",
+        "private_key": rsa_key,
+        "token_uri": token_uri,
+    })
+    .to_string();
+    let pusher = Pusher::new(
+        Some(FcmConfig::from_service_account(&sa, &base).expect("fcm")),
+        Some(
+            ApnsConfig::new(
+                &ec_key,
+                "KEY1234567",
+                "TEAM123456",
+                "org.velochat.app",
+                &base,
+            )
+            .expect("apns"),
+        ),
+    )
+    .expect("pusher");
+
+    let db = TestDb::new().await;
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        keys_db_role: Some("keys_svc".into()),
+        delivery_db_role: Some("delivery_svc".into()),
+        ..Config::default()
+    };
+    let pusher = Arc::new(pusher);
+    let mut state = AppState::new(cfg).expect("state");
+    state.pusher = Some(pusher.clone());
+    let delivery = state.delivery.clone().expect("delivery");
+    let app = router(state);
+    let alice = user(&db, "alice").await;
+    let bob = user(&db, "bob").await;
+    let carol = user(&db, "carol").await;
+
+    // Registration rules.
+    let fcm_token = format!("bobphone:APA91b{}", "x".repeat(140));
+    let apns_token = "ab".repeat(32);
+    let reg = |p: &str, t: &str| json!({"platform": p, "token": t});
+    let (st, _) = call(&app, "PUT", "/v1/push", None, Some(reg("fcm", &fcm_token))).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/push",
+        Some(&bob.token),
+        Some(reg("fcm", "short")),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/push",
+        Some(&bob.token),
+        Some(reg("apns", &"zz".repeat(32))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/push",
+        Some(&bob.token),
+        Some(reg("fcm", &fcm_token)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/push",
+        Some(&carol.token),
+        Some(reg("apns", &apns_token)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+
+    // Alice sends Bob and Carol a message; both phones are woken.
+    let secret_payload = B64.encode(b"SECRET-CIPHERTEXT-BYTES");
+    for to in [&bob, &carol] {
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/v1/messages",
+            Some(&alice.token),
+            Some(json!({
+                "recipient": to.account,
+                "messages": [{"device_id": to.device, "payload": secret_payload}],
+                "idempotency_key": B64.encode(Uuid::new_v4().as_bytes()),
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+    }
+    let wait = || async {
+        for _ in 0..100 {
+            {
+                let l = log.lock().expect("lock");
+                if !l.fcm.is_empty() && !l.apns.is_empty() {
+                    return;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("no wake-up arrived");
+    };
+    wait().await;
+
+    {
+        let l = log.lock().expect("lock");
+        let (auth, body) = &l.fcm[0];
+        assert_eq!(auth, "Bearer ya29.fake");
+        assert_eq!(body, &push::fcm_body(&fcm_token));
+        let (tok, headers, body) = &l.apns[0];
+        assert_eq!(tok, &apns_token);
+        assert_eq!(body, &push::apns_body());
+        assert_eq!(headers["apns-topic"], "org.velochat.app");
+        assert_eq!(headers["apns-push-type"], "alert");
+        let jwt = headers["authorization"]
+            .to_str()
+            .expect("auth")
+            .strip_prefix("bearer ")
+            .expect("bearer");
+        assert_eq!(
+            decode_header(jwt).expect("hdr").kid.as_deref(),
+            Some("KEY1234567")
+        );
+        let mut v = Validation::new(Algorithm::ES256);
+        v.required_spec_claims.clear();
+        v.validate_exp = false;
+        let claims = decode::<Value>(
+            jwt,
+            &DecodingKey::from_ec_pem(ec_pub.as_bytes()).expect("pub"),
+            &v,
+        )
+        .expect("APNs JWT verifies with the public key")
+        .claims;
+        assert_eq!(claims["iss"], "TEAM123456");
+
+        // Nothing about the message reaches Google or Apple.
+        let everything = format!("{:?} {:?}", l.fcm, l.apns);
+        // The assertion names only which item leaked, never its value.
+        for (what, leak) in [
+            ("the word SECRET", "SECRET".to_owned()),
+            ("the sealed payload", secret_payload.clone()),
+            ("Alice's account id", alice.account.to_string()),
+            ("Bob's account id", bob.account.to_string()),
+            ("Carol's account id", carol.account.to_string()),
+            ("Alice's device id", alice.device.to_string()),
+        ] {
+            assert!(!everything.contains(&leak), "push leaks {what}");
+        }
+        assert_eq!(l.token_exchanges, 1);
+    }
+
+    // A second message: the cached OAuth token is reused.
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/messages",
+        Some(&alice.token),
+        Some(json!({
+            "recipient": bob.account,
+            "messages": [{"device_id": bob.device, "payload": secret_payload}],
+            "idempotency_key": B64.encode(Uuid::new_v4().as_bytes()),
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    push::wake_now(&pusher, &delivery, &[bob.device]).await;
+    {
+        let l = log.lock().expect("lock");
+        assert!(l.fcm.len() >= 2);
+        assert_eq!(l.token_exchanges, 1, "OAuth token reused");
+    }
+
+    // FCM says a token is dead: the server drops it.
+    let dead = format!("dead:{}", "d".repeat(60));
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/push",
+        Some(&bob.token),
+        Some(reg("fcm", &dead)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    assert_eq!(
+        delivery.push_targets(&[bob.device]).await.expect("t").len(),
+        1
+    );
+    push::wake_now(&pusher, &delivery, &[bob.device]).await;
+    assert!(delivery
+        .push_targets(&[bob.device])
+        .await
+        .expect("t")
+        .is_empty());
+
+    // Carol turns push off.
+    let (st, _) = call(&app, "DELETE", "/v1/push", Some(&carol.token), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    assert!(delivery
+        .push_targets(&[carol.device])
+        .await
+        .expect("t")
+        .is_empty());
+    db.drop_db().await;
+}

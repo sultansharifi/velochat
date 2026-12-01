@@ -126,6 +126,59 @@ impl DeliveryStore {
             .map_err(StoreError::from)
     }
 
+    /// Register the device's FCM/APNs token. Returns false if the device
+    /// is no longer active.
+    pub async fn set_push_token(
+        &self,
+        device: Uuid,
+        platform: &str,
+        token: &str,
+    ) -> Result<bool, StoreError> {
+        let res = sqlx::query("select delivery.set_push_token($1, $2, $3)")
+            .bind(device)
+            .bind(platform)
+            .bind(token)
+            .execute(&self.pool)
+            .await;
+        match res {
+            Ok(_) => Ok(true),
+            Err(sqlx::Error::Database(e)) if e.code().as_deref() == Some("28000") => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub async fn clear_push_token(&self, device: Uuid) -> Result<(), StoreError> {
+        sqlx::query("select delivery.clear_push_token($1)")
+            .bind(device)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn drop_push_token(&self, platform: &str, token: &str) -> Result<(), StoreError> {
+        sqlx::query("select delivery.drop_push_token($1, $2)")
+            .bind(platform)
+            .bind(token)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// (platform, token) of the active devices among `devices`.
+    pub async fn push_targets(
+        &self,
+        devices: &[Uuid],
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        let rows = sqlx::query("select platform, token from delivery.push_targets($1)")
+            .bind(devices)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter()
+            .map(|r| Ok((r.try_get(0)?, r.try_get(1)?)))
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(StoreError::from)
+    }
+
     pub async fn ack(&self, device: Uuid, ids: &[Uuid]) -> Result<i64, StoreError> {
         let row = sqlx::query("select delivery.ack($1, $2)")
             .bind(device)

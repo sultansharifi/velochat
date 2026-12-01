@@ -159,11 +159,13 @@ async fn send(
     let store = store(&state)?;
     let p = principal(&state, &headers).await?;
     let (recipient, devices, payloads, idem) = parse_send(body)?;
-    send_response(
-        store
-            .send(p.device_id, recipient, &devices, &payloads, &idem)
-            .await,
-    )
+    let res = store
+        .send(p.device_id, recipient, &devices, &payloads, &idem)
+        .await;
+    if res.is_ok() {
+        crate::push::wake_devices(&state, devices);
+    }
+    send_response(res)
 }
 
 /// Header carrying the recipient's 16-byte unidentified access key.
@@ -190,11 +192,13 @@ async fn send_unidentified(
         .ok_or(ApiError::Unauthorized)?;
     let (recipient, devices, payloads, idem) = parse_send(body)?;
     let hash = Sha256::digest(&key);
-    send_response(
-        store
-            .send_unidentified(recipient, &hash, &devices, &payloads, &idem)
-            .await,
-    )
+    let res = store
+        .send_unidentified(recipient, &hash, &devices, &payloads, &idem)
+        .await;
+    if res.is_ok() {
+        crate::push::wake_devices(&state, devices);
+    }
+    send_response(res)
 }
 
 #[derive(Deserialize)]
@@ -429,7 +433,13 @@ async fn group_send(
         .group_send(&gid, &token_hash, commit, &payload, &recipients, &idem)
         .await
     {
-        Ok(epoch) => Ok(Json(GroupSendResponse { epoch }).into_response()),
+        Ok(epoch) => {
+            crate::push::wake_devices(
+                &state,
+                recipients.into_iter().flat_map(|r| r.devices).collect(),
+            );
+            Ok(Json(GroupSendResponse { epoch }).into_response())
+        }
         Err(GroupError::StaleEpoch(epoch)) => Ok((
             StatusCode::CONFLICT,
             Json(StaleJson {

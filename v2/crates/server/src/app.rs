@@ -44,6 +44,8 @@ pub struct AppState {
     pub webauthn: Option<Arc<Webauthn>>,
     /// `None` without `VELOCHAT_ATTACHMENT_DIR`: attachment routes answer 503.
     pub attachments: Option<Arc<crate::attachments::AttachmentStore>>,
+    /// `None` without FCM/APNs credentials: no wake-ups are sent.
+    pub pusher: Option<Arc<crate::push::Pusher>>,
 }
 
 impl AppState {
@@ -107,6 +109,7 @@ impl AppState {
             sender_certs,
             webauthn,
             attachments,
+            pusher: None,
         }
     }
 }
@@ -206,7 +209,7 @@ fn cors(origins: &[url::Url]) -> CorsLayer {
         .collect();
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(list))
-        .allow_methods([Method::GET, Method::POST, Method::PUT])
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
@@ -229,6 +232,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::delivery_api::routes())
         .merge(crate::mls_api::routes())
         .merge(crate::profile_api::routes())
+        .merge(crate::push_api::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(cfg.max_body_bytes))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(

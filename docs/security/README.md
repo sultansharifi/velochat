@@ -22,6 +22,7 @@ Phase 0 of rebuilding Velochat as a privacy-first, end-to-end-encrypted messenge
 | — | Phase 0.5 hotfixes for the current app | [PHASE_0_5_HOTFIXES.md](PHASE_0_5_HOTFIXES.md) |
 | — | Tests actually run | [SECURITY_TEST_RESULTS.md](SECURITY_TEST_RESULTS.md) |
 | — | IP address metadata | [IP_METADATA.md](IP_METADATA.md) |
+| — | Push setup (owner, manual) | [PUSH_SETUP.md](PUSH_SETUP.md) |
 | — | Risk register | [RISK_REGISTER.md](RISK_REGISTER.md) |
 
 Documents from master prompt §37 not yet written (scheduled for Phase 1 because they depend on code):
