@@ -332,3 +332,15 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `tests/http.rs`: community route answers 503 without a database | pass (17 http tests) |
 | Full server suite, clippy `-D warnings`, fmt | pass |
 | Not covered | reporting a community itself (posts in its channels can be reported); appeals; the apps' community screens |
+
+## v2 — Phase 5 fuzzing, 2026-12-01
+| Target (what it asserts) | Result (local, 120 s each, libFuzzer via cargo-fuzz 0.13.2, nightly 2026-11-30) |
+|---|---|
+| `attachment_decrypt`: forged blobs with any key and size (digest made to match) never panic and only decrypt to the stated size; genuine attachments round-trip; any flipped byte is refused even with the digest recomputed; a changed size inside the padding bucket can only add or drop zero bytes | 1,642,876 runs, **no failure** |
+| `client_ip`: with an untrusted peer the header is never used; behind a trusted proxy the result is the right-most valid hop or the peer, never an earlier entry | 1,565,577 runs, **no failure** |
+| `auth_inputs`: only well-formed 43-character tokens hash; no random input verifies as an Ed25519 proof-of-possession signature; only 32-byte call roots are accepted | 5,756,750 runs, **no failure** |
+| `http_router`: arbitrary method, path, headers and body against the full router without a database; no answer is 500 (the router turns panics into 500) | 425,956 runs, **no failure** |
+| `recovery_key` (client store): typed keys parse without panicking; every key survives display -> parse, also in lower case with dashes | 3,644,438 runs, **no failure** |
+| CI | new `fuzz` job runs every target for 60 s on each change |
+| Not covered | libsignal and OpenMLS message parsing (fuzzed upstream, called with their own types); the database functions (covered by the SQL tests); long runs (hours); the router with a database behind it |
+

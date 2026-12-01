@@ -1,0 +1,29 @@
+# Fuzz targets for the client store (Phase 5); see v2/fuzz for the rest.
+#   cargo +nightly fuzz run recovery_key -- -max_total_time=60
+[package]
+name = "velochat-client-store-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+velochat-client-store = { path = ".." }
+
+[workspace]
+
+[profile.release]
+debug = 1
+overflow-checks = true
+
+[[bin]]
+name = "recovery_key"
+path = "fuzz_targets/recovery_key.rs"
+test = false
+doc = false
+bench = false
