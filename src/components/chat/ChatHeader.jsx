@@ -1,4 +1,5 @@
-import { ArrowLeft, Phone, MoreVertical, Search, Video } from 'lucide-react';
+import { ArrowLeft, Phone, MoreVertical, Search, Video, UserPlus } from 'lucide-react';
+import { useState } from 'react';
 import { MediaImg } from '@/lib/media';
 
 const avatarColors = [
@@ -18,7 +19,7 @@ function getInitials(name) {
   return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
 }
 
-export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall }) {
+export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall, onAddMember }) {
   const isGroup = conversation?.is_group;
   const otherName = isGroup
     ? (conversation.group_name || 'Group')
@@ -26,6 +27,9 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
         conversation.participant_emails?.[i] !== currentUserEmail
       ) || conversation?.participant_names?.[0] || 'Unknown');
   const memberCount = isGroup ? conversation?.participant_emails?.length : null;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const isAdmin = isGroup && !!currentUserEmail &&
+    conversation?.group_admin_email?.toLowerCase() === currentUserEmail.toLowerCase();
 
   return (
     <div className="h-14 px-2 flex items-center gap-2 bg-card border-b border-border flex-shrink-0">
@@ -66,9 +70,30 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
         <button onClick={onVideoCall} aria-label="Video call" className="p-2 rounded-full hover:bg-secondary transition-colors">
           <Video className="w-5 h-5 text-muted-foreground" />
         </button>
-        <button aria-label="More options" className="p-2 rounded-full hover:bg-secondary transition-colors">
-          <MoreVertical className="w-5 h-5 text-muted-foreground" />
-        </button>
+        <div className="relative">
+          <button
+            aria-label="More options"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(o => !o)}
+            className="p-2 rounded-full hover:bg-secondary transition-colors"
+          >
+            <MoreVertical className="w-5 h-5 text-muted-foreground" />
+          </button>
+          {menuOpen && isAdmin && onAddMember && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+              <div className="absolute right-0 top-full mt-1 z-50 min-w-40 rounded-lg border border-border bg-card shadow-lg py-1">
+                <button
+                  onClick={() => { setMenuOpen(false); onAddMember(); }}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-secondary"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  Add member
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

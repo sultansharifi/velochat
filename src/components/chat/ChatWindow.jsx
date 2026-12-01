@@ -6,6 +6,7 @@ import ChatHeader from './ChatHeader';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 import MediaPreview from './MediaPreview';
+import AddMemberDialog from './AddMemberDialog';
 import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
@@ -37,6 +38,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     ? appStartCall({ type, contactName, contactEmail })
     : setActiveCall(type));
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [showAddMember, setShowAddMember] = useState(false);
   const bottomRef = useRef(null);
   const pullY = useMotionValue(0);
 
@@ -251,6 +253,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         onBack={onBack}
         onVoiceCall={() => startCall('voice')}
         onVideoCall={() => startCall('video')}
+        onAddMember={() => setShowAddMember(true)}
       />
 
       <motion.div
@@ -327,6 +330,15 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
           file={pendingFile}
           onSend={handleSendMedia}
           onCancel={() => setPendingFile(null)}
+        />
+      )}
+
+      {showAddMember && (
+        <AddMemberDialog
+          open={showAddMember}
+          onClose={() => setShowAddMember(false)}
+          conversation={conversation}
+          onAdded={loadMessages}
         />
       )}
 

@@ -285,6 +285,11 @@ const integrations = {
 const users = {
   // Exact-match lookup through a rate-limited RPC; the profiles table itself
   // is only readable for people you already share a conversation with.
+  // Group admins only; checked again on the server.
+  async addGroupMember(conversationId, email) {
+    return unwrap(await supabase.rpc('add_group_member', { conv: conversationId, target: email }));
+  },
+
   async findByEmail(email) {
     const rows = unwrap(await supabase.rpc('find_profile_by_email', { target: email }));
     return rows?.[0] || null;
