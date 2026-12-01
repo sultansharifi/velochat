@@ -199,3 +199,34 @@ jobs:
         run: |
           cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
           cargo deny --locked check
+
+  fuzz:
+    # Short coverage-guided runs on every change (Phase 5). Longer runs:
+    # cargo +nightly fuzz run <target> -- -max_total_time=3600
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FUZZ_NIGHTLY: nightly-2026-11-30
+      CARGO_FUZZ_VERSION: 0.13.2
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Toolchain, protoc and cargo-fuzz
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
+          rustup toolchain install "$FUZZ_NIGHTLY" --profile minimal
+          cargo install --locked cargo-fuzz --version "$CARGO_FUZZ_VERSION"
+      - name: Server, attachment and call-key targets (60 s each)
+        working-directory: v2/fuzz
+        run: |
+          cargo +"$FUZZ_NIGHTLY" fetch --locked
+          for t in attachment_decrypt client_ip auth_inputs http_router; do
+            cargo +"$FUZZ_NIGHTLY" fuzz run -O "$t" -- -max_total_time=60 -rss_limit_mb=2048
+          done
+      - name: Client store target (60 s)
+        working-directory: v2/crates/client-store/fuzz
+        run: |
+          cargo +"$FUZZ_NIGHTLY" fetch --locked
+          cargo +"$FUZZ_NIGHTLY" fuzz run -O recovery_key -- -max_total_time=60 -rss_limit_mb=2048
+

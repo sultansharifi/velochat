@@ -1,0 +1,60 @@
+# Fuzz targets for code that parses input from the network or from other
+# users (Phase 5). Run with cargo-fuzz on a nightly toolchain:
+#   cargo +nightly fuzz run <target> -- -max_total_time=60
+# Not part of the workspace: it needs nightly and libFuzzer. The client
+# store has its own fuzz crate (crates/client-store/fuzz): its SQLite
+# cannot be linked next to sqlx.
+[package]
+name = "velochat-fuzz"
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+axum = "0.8"
+tokio = { version = "1", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
+velochat-attachment = { path = "../crates/attachment" }
+velochat-call-keys = { path = "../crates/call-keys" }
+velochat-server = { path = "../crates/server" }
+
+[workspace]
+
+[profile.release]
+debug = 1
+overflow-checks = true
+
+[[bin]]
+name = "attachment_decrypt"
+path = "fuzz_targets/attachment_decrypt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_ip"
+path = "fuzz_targets/client_ip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "auth_inputs"
+path = "fuzz_targets/auth_inputs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http_router"
+path = "fuzz_targets/http_router.rs"
+test = false
+doc = false
+bench = false
