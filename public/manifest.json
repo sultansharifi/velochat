@@ -1,14 +1,16 @@
 {
+  "id": "/velochat/",
   "name": "Velochat",
   "short_name": "Velochat",
   "description": "Private realtime messaging, stories, and browser calls.",
-  "start_url": "/",
+  "start_url": "/velochat/",
+  "scope": "/velochat/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#2da9e9",
   "icons": [
     {
-      "src": "/velochat-icon.svg",
+      "src": "/velochat/velochat-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
