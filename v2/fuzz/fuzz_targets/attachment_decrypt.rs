@@ -34,11 +34,11 @@ fuzz_target!(|input: Input| {
             size,
             real_digest,
         } => {
-            let digest = if real_digest {
-                Sha256::digest(&blob).into()
-            } else {
-                [0u8; 32]
-            };
+            // A wrong digest is the real one with a bit flipped.
+            let mut digest: [u8; 32] = Sha256::digest(&blob).into();
+            if !real_digest {
+                digest[0] ^= 1;
+            }
             let s = Secrets { key, digest, size };
             if let Ok(pt) = decrypt(&blob, &s) {
                 // Only possible with a key that really encrypted this blob.
