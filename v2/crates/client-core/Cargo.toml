@@ -1,0 +1,48 @@
+# The client core: the one API the Velochat apps call (through
+# flutter_rust_bridge). Own workspace next to client-store, because SQLCipher
+# needs OpenSSL, which the server's dependency policy bans.
+[workspace]
+
+[package]
+name = "velochat-client-core"
+version = "0.1.0"
+description = "Velochat client core: accounts, devices, end-to-end encrypted messaging"
+edition = "2021"
+license = "AGPL-3.0-only"
+rust-version = "1.93.1"
+publish = false
+
+[dependencies]
+velochat-client-store = { path = "../client-store", version = "0.1.0" }
+velochat-client-net = { path = "../client-net", version = "0.1.0" }
+libsignal-protocol = { version = "0.1.0", git = "https://github.com/signalapp/libsignal", tag = "v0.108.7" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde", "v4"] }
+base64 = "0.22"
+rand = "0.9"
+thiserror = "2"
+zeroize = "1"
+hex = "0.4"
+
+[features]
+# Lets tests act as a malicious client (skips local checks). Never enabled in apps.
+test-hooks = []
+
+[dev-dependencies]
+velochat-client-core = { path = ".", version = "0.1.0", features = ["test-hooks"] }
+# The server runs as a separate process (VELOCHAT_SERVER_BIN): linking it here
+# would put sqlx next to SQLCipher, and their `sqlite3` links conflict.
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+tempfile = "3"
+ring = "0.17"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"
+dbg_macro = "deny"
