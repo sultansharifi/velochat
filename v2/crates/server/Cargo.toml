@@ -40,6 +40,8 @@ tokio-util = { version = "0.7", features = ["io"] }
 # Push wake-ups (FCM/APNs): rustls only, ring-backed JWT signing.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "http2"] }
 jsonwebtoken = "9"
+# HMAC for coturn credentials (already in the tree via rustls and jsonwebtoken).
+ring = "0.17"
 
 [dev-dependencies]
 tempfile = "3"
