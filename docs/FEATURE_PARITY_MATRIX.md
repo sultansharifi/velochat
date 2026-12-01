@@ -189,6 +189,7 @@ fake control is removed instead of implemented.
 | Feature | v1 | v2 | Source | Tests |
 |---|---|---|---|---|
 | Image / video stories, 24 h expiry | 2 | 6 | `StoriesBar.jsx` | smoke (creds) |
+| Video stories up to 90 seconds (owner requirement 2026-12-01; V1 cuts videos to 5 s, not fixed under the freeze). Acceptance: a 90 s video posts and plays in full; longer videos are trimmed by the user before posting, never silently cut | 3 (5 s limit) | 6 | | |
 | Captions | 2 | 6 | | |
 | Viewer list | 3 (`viewed_by`, RPC) | 6 | `mark_story_viewed` | RLS audit |
 | Audience = contacts only (enforced in RLS) | 1 | 6 | phase 0.5 policy | RLS audit |
