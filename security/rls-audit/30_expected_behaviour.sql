@@ -77,6 +77,39 @@ update public.call_signals set status = 'ended' where id = '55555555-5555-5555-5
 select 'OK P07 call_history=' || status from public.calls where signal_id = '55555555-5555-5555-5555-555555555555';
 rollback;
 
+\echo '--- P07b call works when the partner''s address was stored with capitals; never to a stranger or to oneself'
+begin;
+insert into public.conversations (id, participant_emails, participant_names, is_group)
+  values ('66666666-6666-6666-6666-666666666666', array['Alice@Example.test','Carol@Example.TEST'], array['Alice','Carol'], false);
+select 'OK P07b stored=' || array_to_string(participant_emails, ',') from public.conversations where id = '66666666-6666-6666-6666-666666666666';
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+insert into public.call_signals (caller_email, callee_email, call_type, offer_sdp)
+  values ('alice@example.test', 'carol@example.test', 'voice', '{}');
+select 'OK P07b call to carol accepted';
+savepoint s1;
+do $$ begin
+  begin
+    insert into public.call_signals (caller_email, callee_email, call_type, offer_sdp)
+      values ('alice@example.test', 'stranger@example.test', 'voice', '{}');
+    raise notice 'FAIL P07b call to a stranger accepted';
+  exception when insufficient_privilege then raise notice 'OK P07b call to a stranger refused';
+  end;
+  begin
+    insert into public.call_signals (caller_email, callee_email, call_type, offer_sdp)
+      values ('alice@example.test', 'alice@example.test', 'voice', '{}');
+    raise notice 'FAIL P07b call to oneself accepted';
+  exception when insufficient_privilege then raise notice 'OK P07b call to oneself refused';
+  end;
+  begin
+    insert into public.call_signals (caller_email, callee_email, call_type, offer_sdp)
+      values ('bob@example.test', 'carol@example.test', 'voice', '{}');
+    raise notice 'FAIL P07b call as someone else accepted';
+  exception when insufficient_privilege then raise notice 'OK P07b call as someone else refused';
+  end;
+end $$;
+rollback;
+
 \echo '--- P08 contact can read a chat partner''s upload; owner reads own'
 begin;
 reset role;
