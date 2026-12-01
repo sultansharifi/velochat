@@ -7,7 +7,7 @@
 // reads window.report().
 const LK = window.LivekitClient;
 let room;
-const state = { encryptionErrors: 0, errors: [] };
+const state = { encryptionErrors: 0 };
 
 function b64ToBuf(b64) {
   const s = atob(b64);
@@ -16,7 +16,48 @@ function b64ToBuf(b64) {
   return out.buffer;
 }
 
-window.joinCall = async ({ url, token, frameKey, publish }) => {
+// Average power spectrum of what this participant hears, to tell the
+// publisher's test tone from noise.
+const spectrum = new Float64Array(1024);
+let spectrumFrames = 0;
+function listen(mst) {
+  const ctx = new AudioContext();
+  const an = ctx.createAnalyser();
+  an.fftSize = 2048;
+  ctx.createMediaStreamSource(new MediaStream([mst])).connect(an);
+  const db = new Float32Array(an.frequencyBinCount);
+  setInterval(() => {
+    an.getFloatFrequencyData(db);
+    for (let i = 0; i < db.length; i++) spectrum[i] += Math.pow(10, db[i] / 10);
+    spectrumFrames++;
+  }, 50);
+}
+
+// Average 16x12 grey thumbnail of every decoded video frame, per source,
+// to tell the publisher's picture from whatever a decoder makes of
+// ciphertext.
+const thumbs = {};
+function watch(video, source) {
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 12;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const t = (thumbs[source] ||= { sum: new Float64Array(16 * 12), n: 0 });
+  const onFrame = () => {
+    g.drawImage(video, 0, 0, 16, 12);
+    const px = g.getImageData(0, 0, 16, 12).data;
+    for (let i = 0; i < 16 * 12; i++) t.sum[i] += (px[4 * i] + px[4 * i + 1] + px[4 * i + 2]) / 3;
+    t.n++;
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.muted = true;
+  video.play().catch(() => {});
+  video.requestVideoFrameCallback(onFrame);
+}
+
+// frameKey: base64 key material, or null to join without E2EE (what the
+// SFU, or anyone tapping it, sees).
+// publish: any of 'camera', 'microphone', 'screen'.
+window.joinCall = async ({ url, token, frameKey, publish = [] }) => {
   const opts = {};
   let keyProvider;
   if (frameKey) {
@@ -25,37 +66,50 @@ window.joinCall = async ({ url, token, frameKey, publish }) => {
   }
   room = new LK.Room(opts);
   room.on(LK.RoomEvent.EncryptionError, () => { state.encryptionErrors++; });
+  // Play received audio, as a call does; WebRTC counts samples only then.
+  room.on(LK.RoomEvent.TrackSubscribed, (track, pub) => {
+    const el = track.attach();
+    document.body.appendChild(el);
+    if (track.kind === 'audio') listen(track.mediaStreamTrack);
+    else watch(el, pub.source);
+  });
   if (keyProvider) {
     // Raw 32-byte key material: LiveKit derives the AES-GCM key with HKDF.
     await keyProvider.setKey(b64ToBuf(frameKey));
     await room.setE2EEEnabled(true);
   }
   await room.connect(url, token);
-  if (publish) {
-    await room.localParticipant.enableCameraAndMicrophone();
-  }
-  return room.localParticipant.identity;
+  const lp = room.localParticipant;
+  if (publish.includes('camera')) await lp.setCameraEnabled(true);
+  if (publish.includes('microphone')) await lp.setMicrophoneEnabled(true);
+  if (publish.includes('screen')) await lp.setScreenShareEnabled(true, { audio: false });
+  return lp.identity;
 };
 
+// Per-source receive statistics for everything this participant gets.
 window.report = async () => {
-  let framesDecoded = 0, framesReceived = 0, bytesReceived = 0;
-  const remote = [];
+  const sources = {};
   for (const p of room.remoteParticipants.values()) {
-    remote.push({ identity: p.identity, isEncrypted: p.isEncrypted });
     for (const pub of p.trackPublications.values()) {
-      if (!pub.track || pub.kind !== 'video') continue;
+      if (!pub.track) continue;
+      const s = (sources[pub.source] ||= {
+        framesDecoded: 0, bytesReceived: 0, audioEnergy: 0, samples: 0,
+      });
       const stats = await pub.track.receiver.getStats();
-      stats.forEach((s) => {
-        if (s.type === 'inbound-rtp') {
-          framesDecoded += s.framesDecoded || 0;
-          framesReceived += s.framesReceived || 0;
-          bytesReceived += s.bytesReceived || 0;
-        }
+      stats.forEach((r) => {
+        if (r.type !== 'inbound-rtp') return;
+        s.framesDecoded += r.framesDecoded || 0;
+        s.bytesReceived += r.bytesReceived || 0;
+        s.audioEnergy += r.totalAudioEnergy || 0;
+        s.samples += r.totalSamplesReceived || 0;
       });
     }
   }
-  return { framesDecoded, framesReceived, bytesReceived, remote,
-           encryptionErrors: state.encryptionErrors,
-           e2ee: room.isE2EEEnabled };
+  const pictures = {};
+  for (const [k, t] of Object.entries(thumbs)) {
+    pictures[k] = { frames: t.n, mean: Array.from(t.sum, (x) => x / Math.max(1, t.n)) };
+  }
+  return { sources, pictures, spectrum: Array.from(spectrum, (x) => x / Math.max(1, spectrumFrames)),
+           encryptionErrors: state.encryptionErrors, e2ee: room.isE2EEEnabled };
 };
 </script>

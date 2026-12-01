@@ -394,3 +394,46 @@ fn g10_one_to_one_call_root_travels_in_the_offer_only() {
     let other = velochat_call_keys::CallRoot::random().expect("rng");
     assert_ne!(*other.frame_key(), *caller.frame_key());
 }
+
+#[test]
+fn g11_late_joiner_finds_the_room_but_not_earlier_frame_keys() {
+    // A voice room (or a group call) keeps the room it started in. Its
+    // join secret travels to everyone, late joiners included, as an MLS
+    // application message; frame keys always come from the current epoch.
+    let (mut alice, mut bob, _carol) = trio();
+    let start = alice.call_root();
+    let room_secret = hex(&start.join_secret()[..]);
+    let before_frame = *start.frame_key();
+
+    // Dave is added while the room is open.
+    let mut dave = Member::new("dave");
+    let (commit, welcome) = alice.add(&[dave.key_package()]);
+    bob.receive(&commit).unwrap();
+    dave.join(&welcome);
+
+    // Dave cannot derive the starting epoch's root, so he learns the room
+    // from the announcement, sent in the new epoch.
+    let announce = alice.send(&format!("call-room {room_secret}"));
+    assert_eq!(
+        dave.receive(&announce).unwrap(),
+        Some(format!("alice: call-room {room_secret}"))
+    );
+    assert_eq!(
+        bob.receive(&announce).unwrap(),
+        Some(format!("alice: call-room {room_secret}"))
+    );
+
+    // Everyone now encrypts with the new epoch's frame key, which Dave has.
+    let (na, nb, nd) = (alice.call_root(), bob.call_root(), dave.call_root());
+    assert_eq!(*na.frame_key(), *nd.frame_key());
+    assert_eq!(*nb.frame_key(), *nd.frame_key());
+    // Dave has no key for frames sent before he joined.
+    assert_ne!(*nd.frame_key(), before_frame);
+    // The new epoch's own join secret differs, so the room is named only
+    // by the announcement, not by anything Dave could derive himself.
+    assert_ne!(hex(&nd.join_secret()[..]), room_secret);
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
