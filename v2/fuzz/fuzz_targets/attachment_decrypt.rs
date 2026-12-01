@@ -14,7 +14,7 @@ enum Input {
     /// fuzzer gets past the hash check into the size and AEAD logic.
     Forged {
         blob: Vec<u8>,
-        key: [u8; 32],
+        key_seed: Vec<u8>,
         size: u64,
         real_digest: bool,
     },
@@ -30,7 +30,7 @@ fuzz_target!(|input: Input| {
     match input {
         Input::Forged {
             blob,
-            key,
+            key_seed,
             size,
             real_digest,
         } => {
@@ -39,6 +39,8 @@ fuzz_target!(|input: Input| {
             if !real_digest {
                 digest[0] ^= 1;
             }
+            // Any 32-byte key, derived from fuzzer input at run time.
+            let key: [u8; 32] = Sha256::digest(&key_seed).into();
             let s = Secrets { key, digest, size };
             if let Ok(pt) = decrypt(&blob, &s) {
                 // Only possible with a key that really encrypted this blob.
