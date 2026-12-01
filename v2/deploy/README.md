@@ -23,7 +23,8 @@ Tested end to end by `test/stack-test.sh`, in CI on every change
 
 ## What you need
 
-* A server with Ubuntu 24.04, 2 vCPU, 4 GB RAM, 40 GB disk and a public IPv4 address. The exact
+* A server with Ubuntu 24.04 (x86-64 or ARM64, e.g. Oracle Cloud Ampere), 2 vCPU, 4 GB RAM,
+  40 GB disk and a public IPv4 address. The exact
   model and price are confirmed at the first real-test milestone. **Buy nothing before that.**
 * A domain name, with an `A` record for `chat.<your domain>` pointing at the server's IPv4.
 * For off-site backups: a Backblaze B2 account (the first 10 GB are free).

@@ -3,8 +3,10 @@ name: v2 server image + deploy kit
 # Builds the server image from deploy/server.Dockerfile, runs the whole
 # deployment kit against it on this runner (bootstrap, TLS front door,
 # automatic rollback of a broken release, encrypted backup and restore drill),
-# and on main publishes the image to GHCR as sha-<commit>. It never deploys:
-# that is v2-deploy.yml, which needs a manual approval.
+# and on main publishes the image to GHCR as sha-<commit>, for x86-64 (amd64)
+# and ARM (arm64, e.g. Oracle Cloud Ampere or Hetzner CAX) servers. Each
+# architecture is built and tested on its own native runner. It never
+# deploys: that is v2-deploy.yml, which needs a manual approval.
 on:
   push:
     branches: [main]
@@ -22,8 +24,17 @@ concurrency:
 
 jobs:
   image:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    name: image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
     permissions:
       contents: read
       packages: write
@@ -60,5 +71,29 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker push "$IMAGE:$TAG"
-          echo "Published $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
+          docker tag "$IMAGE:$TAG" "$IMAGE:$TAG-${{ matrix.arch }}"
+          docker push "$IMAGE:$TAG-${{ matrix.arch }}"
+          echo "Published $IMAGE:$TAG-${{ matrix.arch }}" >> "$GITHUB_STEP_SUMMARY"
+
+  manifest:
+    # One tag (sha-<commit>) for both architectures; Docker on the server
+    # picks the right one. Only when both builds passed their stack test.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/velochat-server
+    steps:
+      - name: Multi-architecture tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="sha-${GITHUB_SHA::12}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$tag" "$IMAGE:$tag-amd64" "$IMAGE:$tag-arm64"
+          docker buildx imagetools inspect "$IMAGE:$tag"
+          echo "Published $IMAGE:$tag (amd64 + arm64)" >> "$GITHUB_STEP_SUMMARY"
