@@ -208,6 +208,7 @@ See [IP_METADATA.md](IP_METADATA.md).
 | Spike `s08_encrypted_attachment_end_to_end` (real server, PostgreSQL 16): Alice uploads a 1 MiB encrypted file (above the 64 KiB limit of every other route), sends the pointer inside a libsignal message; Bob downloads with no account and decrypts. The server directory holds one file named by the random id with exactly the ciphertext, no plaintext and neither account id. A swapped blob is caught by the digest. No token or a bogus token 401, wrong size 400, over the limit 413, rejected uploads leave nothing, unknown id 404 | **1 passed** |
 | Full server suite, clippy `-D warnings`, fmt, cargo-deny | pass |
 | Not yet covered | per-account upload quota (only the per-IP rate limit applies), resumable uploads, thumbnails |
+
 ## v2 — Phase 2 safety numbers and key-swap detection, 2026-12-01
 | Check | Result |
 |---|---|
