@@ -52,6 +52,14 @@ pub struct QueueItem {
     pub reasons: Vec<String>,
 }
 
+/// A channel as a community lists it.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Listed {
+    pub id: Uuid,
+    pub handle: String,
+    pub title: String,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Created {
     Ok(Uuid),
@@ -289,6 +297,107 @@ impl ChannelStore {
             .bind(moderator)
             .bind(post)
             .bind(action)
+            .bind(reason)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.try_get(0)?)
+    }
+
+    // Communities (migration 0017) ----------------------------------------
+
+    pub async fn create_community(
+        &self,
+        owner: Uuid,
+        handle: &str,
+        title: &str,
+        about: &str,
+    ) -> Result<Created, StoreError> {
+        let r = sqlx::query("select channels.create_community($1, $2, $3, $4)")
+            .bind(owner)
+            .bind(handle)
+            .bind(title)
+            .bind(about)
+            .fetch_one(&self.pool)
+            .await;
+        match r {
+            Ok(row) => Ok(Created::Ok(row.try_get(0)?)),
+            Err(e) => match db_code(&e).as_deref() {
+                Some("23505") => Ok(Created::HandleTaken),
+                Some("VL429") => Ok(Created::Limited),
+                _ => Err(e.into()),
+            },
+        }
+    }
+
+    pub async fn community_by_handle(&self, handle: &str) -> Result<Option<Channel>, StoreError> {
+        let row = sqlx::query(
+            "select id, handle, title, about, \
+                    (extract(epoch from created_at) * 1000000)::bigint \
+             from channels.community_by_handle($1)",
+        )
+        .bind(handle)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|r| {
+            Ok(Channel {
+                id: r.try_get(0)?,
+                handle: r.try_get(1)?,
+                title: r.try_get(2)?,
+                about: r.try_get(3)?,
+                created_at_us: r.try_get(4)?,
+            })
+        })
+        .transpose()
+    }
+
+    pub async fn community_channels(&self, community: Uuid) -> Result<Vec<Listed>, StoreError> {
+        let rows = sqlx::query("select id, handle, title from channels.community_list($1)")
+            .bind(community)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|r| {
+                Ok(Listed {
+                    id: r.try_get(0)?,
+                    handle: r.try_get(1)?,
+                    title: r.try_get(2)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Add (`list` true) or take out a channel. False if not allowed.
+    pub async fn community_channel(
+        &self,
+        account: Uuid,
+        community: Uuid,
+        channel: Uuid,
+        list: bool,
+    ) -> Result<bool, StoreError> {
+        let q = if list {
+            "select channels.community_add_channel($1, $2, $3)"
+        } else {
+            "select channels.community_remove_channel($1, $2, $3)"
+        };
+        let row = sqlx::query(q)
+            .bind(account)
+            .bind(community)
+            .bind(channel)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(row.try_get(0)?)
+    }
+
+    /// Caller must have checked `is_moderator`. False if already suspended.
+    pub async fn suspend_community(
+        &self,
+        moderator: Uuid,
+        community: Uuid,
+        reason: &str,
+    ) -> Result<bool, StoreError> {
+        let row = sqlx::query("select channels.suspend_community($1, $2, $3)")
+            .bind(moderator)
+            .bind(community)
             .bind(reason)
             .fetch_one(&self.pool)
             .await?;

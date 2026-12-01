@@ -3327,3 +3327,168 @@ async fn s16_channels_are_public_labelled_and_moderated() {
     assert_eq!(eb["channels"]["reports_made"], 1);
     db.drop_db().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s17_communities_list_only_their_owners_channels() {
+    let db = TestDb::new().await;
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        channels_db_role: Some("channels_svc".into()),
+        ..Config::default()
+    };
+    let app = router(AppState::new(cfg).expect("state"));
+    let alice = user(&db, "alice").await;
+    let bob = user(&db, "bob").await;
+    let mona = user(&db, "mona").await;
+    let mut c = PgConnection::connect(&db.url).await.expect("connect");
+    sqlx::query("insert into channels.moderators (account_id) values ($1)")
+        .bind(mona.account)
+        .execute(&mut c)
+        .await
+        .expect("moderator");
+    for (who, handle) in [(&alice, "alice_news"), (&bob, "bob_daily")] {
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/v1/channels",
+            Some(&who.token),
+            Some(json!({"handle": handle, "title": handle})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+
+    // Create; a taken or malformed handle is refused.
+    let new = json!({"handle": "alice_town", "title": "Alice Town"});
+    let (st, _) = call(&app, "POST", "/v1/communities", None, Some(new.clone())).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, made) = call(
+        &app,
+        "POST",
+        "/v1/communities",
+        Some(&alice.token),
+        Some(new.clone()),
+    )
+    .await;
+    assert_eq!(
+        (st, made["e2ee"].clone()),
+        (StatusCode::CREATED, json!(false))
+    );
+    let (st, _) = call(&app, "POST", "/v1/communities", Some(&bob.token), Some(new)).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/communities",
+        Some(&bob.token),
+        Some(json!({"handle": "../town", "title": "x"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Alice lists her channel, not Bob's; Bob cannot list into hers.
+    let mine = "/v1/communities/alice_town/channels/alice_news";
+    let his = "/v1/communities/alice_town/channels/bob_daily";
+    let (st, _) = call(&app, "PUT", mine, Some(&alice.token), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(&app, "PUT", his, Some(&alice.token), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&app, "PUT", his, Some(&bob.token), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(
+        &app,
+        "PUT",
+        "/v1/communities/alice_town/channels/no_such_channel",
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Any signed-in account reads it, labelled as not end-to-end encrypted.
+    let (st, info) = call(
+        &app,
+        "GET",
+        "/v1/communities/alice_town",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(info["e2ee"], false);
+    assert_eq!(info["channels"][0]["handle"], "alice_news");
+    assert_eq!(info["channels"][0]["e2ee"], false);
+    assert_eq!(info["channels"].as_array().map(Vec::len), Some(1));
+    assert!(
+        !info.to_string().contains(&alice.account.to_string()),
+        "names the owner"
+    );
+
+    // Bob cannot take Alice's channel out; Alice can.
+    let (st, _) = call(&app, "DELETE", mine, Some(&bob.token), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&app, "DELETE", mine, Some(&alice.token), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(&app, "PUT", mine, Some(&alice.token), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+
+    // Only a moderator suspends, with a reason category; then it is gone.
+    let path = "/v1/moderation/communities/alice_town";
+    let (st, _) = call(
+        &app,
+        "POST",
+        path,
+        Some(&bob.token),
+        Some(json!({"reason": "spam"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(
+        &app,
+        "POST",
+        path,
+        Some(&mona.token),
+        Some(json!({"reason": "meh"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(
+        &app,
+        "POST",
+        path,
+        Some(&mona.token),
+        Some(json!({"reason": "spam"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(
+        &app,
+        "GET",
+        "/v1/communities/alice_town",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    // Its channel is still there on its own.
+    let (st, _) = call(
+        &app,
+        "GET",
+        "/v1/channels/alice_news",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    // Alice's export lists the community.
+    let (_, ea) = call(&app, "GET", "/v1/account/export", Some(&alice.token), None).await;
+    assert_eq!(
+        ea["channels"]["communities_owned"][0]["handle"],
+        "alice_town"
+    );
+    assert_eq!(ea["channels"]["communities_owned"][0]["channels"], 1);
+    db.drop_db().await;
+}
