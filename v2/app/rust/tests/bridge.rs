@@ -36,7 +36,7 @@ async fn b01_app_api_sign_up_chat_and_wipe() {
     let dir = tmp.path().join("account").display().to_string();
     let key = api::new_store_key().expect("key");
     assert!(!api::has_account(dir.clone()));
-    let root = base64::engine::general_purpose::STANDARD.encode(&cfg.trust_root);
+    let root = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&cfg.trust_root);
     let options = api::begin_enrolment(
         dir.clone(),
         cfg.url.clone(),

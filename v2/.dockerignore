@@ -1,0 +1,6 @@
+target
+app
+spikes
+fuzz/target
+**/target
+tests/calls-e2ee/node_modules

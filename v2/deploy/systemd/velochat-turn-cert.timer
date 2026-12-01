@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily coturn certificate refresh
+
+[Timer]
+OnBootSec=10m
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

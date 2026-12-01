@@ -138,8 +138,12 @@ pub async fn begin_enrolment(
             "this device already has an account",
         ));
     }
-    let trust_root = base64::engine::general_purpose::STANDARD
-        .decode(trust_root.trim())
+    // velochat-certgen prints URL-safe base64 without padding; accept the
+    // standard alphabet too.
+    let t = trust_root.trim();
+    let trust_root = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(t.trim_end_matches('='))
+        .or_else(|_| base64::engine::general_purpose::STANDARD.decode(t))
         .map_err(|_| AppError::new("invalid", "trust root"))?;
     let cfg = velochat_client_core::ServerConfig {
         url: server_url,
