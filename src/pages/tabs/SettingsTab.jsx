@@ -7,8 +7,8 @@ import {
   AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger
 } from '@/components/ui/alert-dialog';
 import {
-  Bookmark, Phone, Monitor, FolderOpen, Bell, Shield,
-  Database, Palette, Zap, Globe, ChevronRight, LogOut, Camera, Loader2
+  Phone, Shield,
+  Palette, ChevronRight, LogOut, Camera, Loader2
 } from 'lucide-react';
 import { MediaImg } from '@/lib/media';
 import AppIconPicker from '@/components/settings/AppIconPicker';
@@ -16,7 +16,6 @@ import AppIconPicker from '@/components/settings/AppIconPicker';
 export default function SettingsTab({ currentUser }) {
   const navigate = useNavigate();
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
-  const [powerSaving, setPowerSaving] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [displayName, setDisplayName] = useState(currentUser?.display_name || currentUser?.full_name || '');
   const [bio, setBio] = useState(currentUser?.bio || '');
@@ -52,15 +51,10 @@ export default function SettingsTab({ currentUser }) {
     setEditingProfile(false);
   };
 
+  // Only rows that work. Other settings (devices, folders, notifications,
+  // privacy, language...) are being built in the new app (V2), not here.
   const menuItems = [
-    { icon: Bookmark, label: 'Saved Messages', color: 'text-blue-500', bg: 'bg-blue-500/10' },
     { icon: Phone, label: 'Recent Calls', color: 'text-green-500', bg: 'bg-green-500/10', action: () => navigate('/calls') },
-    { icon: Monitor, label: 'Devices', color: 'text-purple-500', bg: 'bg-purple-500/10', badge: '1' },
-    { icon: FolderOpen, label: 'Chat Folders', color: 'text-orange-500', bg: 'bg-orange-500/10' },
-    { icon: Bell, label: 'Notifications and Sounds', color: 'text-red-500', bg: 'bg-red-500/10' },
-    { icon: Shield, label: 'Privacy and Security', color: 'text-slate-500', bg: 'bg-slate-500/10' },
-    { icon: Database, label: 'Data and Storage', color: 'text-cyan-500', bg: 'bg-cyan-500/10' },
-    { icon: Globe, label: 'Language', color: 'text-teal-500', bg: 'bg-teal-500/10', value: 'English' },
   ];
 
   const photo = currentUser?.profile_photo;
@@ -154,7 +148,7 @@ export default function SettingsTab({ currentUser }) {
 
       {/* Toggles */}
       <div className="bg-card border-b border-border mt-2">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
+        <div className="flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-slate-500/10 flex items-center justify-center">
               <Palette className="w-4 h-4 text-slate-500" />
@@ -163,17 +157,6 @@ export default function SettingsTab({ currentUser }) {
           </div>
           <button onClick={toggleDark} className={`w-11 h-6 rounded-full transition-colors relative ${isDark ? 'bg-primary' : 'bg-secondary'}`}>
             <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${isDark ? 'translate-x-5' : 'translate-x-0.5'}`} />
-          </button>
-        </div>
-        <div className="flex items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-yellow-500/10 flex items-center justify-center">
-              <Zap className="w-4 h-4 text-yellow-500" />
-            </div>
-            <span className="text-sm text-foreground">Power Saving</span>
-          </div>
-          <button onClick={() => setPowerSaving(v => !v)} className={`w-11 h-6 rounded-full transition-colors relative ${powerSaving ? 'bg-primary' : 'bg-secondary'}`}>
-            <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${powerSaving ? 'translate-x-5' : 'translate-x-0.5'}`} />
           </button>
         </div>
       </div>
@@ -191,20 +174,23 @@ export default function SettingsTab({ currentUser }) {
               <div className="w-8 h-8 rounded-lg bg-red-500/10 flex items-center justify-center">
                 <Shield className="w-4 h-4 text-red-500" />
               </div>
-              <span className="text-sm font-medium">Delete Account</span>
+              <span className="text-sm font-medium">Deactivate Account</span>
             </button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Account</AlertDialogTitle>
+              <AlertDialogTitle>Deactivate Account</AlertDialogTitle>
               <AlertDialogDescription>
-                Are you sure you want to delete your account? This action cannot be undone and all your data will be permanently removed.
+                Your profile will be hidden from other people and you will be signed out.
+                This does not erase your data: messages you sent stay visible to the people
+                you sent them to, and your account and files stay on the server.
+                To have everything erased, contact the Velochat administrator.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
               <AlertDialogAction onClick={handleDeleteAccount} className="bg-red-500 hover:bg-red-600 text-white">
-                Delete Account
+                Deactivate
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

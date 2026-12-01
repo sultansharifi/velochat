@@ -13,25 +13,14 @@ import GroupMembersDialog from './GroupMembersDialog';
 import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
-
-// Merge freshly fetched messages (server truth) with the current state,
-// keeping any optimistic "temp-" messages that the server hasn't returned yet.
-// Used by the polling / focus fallback so messages show up even when the
-// realtime WebSocket is unavailable.
-function mergeMessages(prev, fetched) {
-  const pendingTemps = prev.filter(m =>
-    typeof m.id === 'string' &&
-    m.id.startsWith('temp-') &&
-    !fetched.some(f =>
-      f.sender_email === m.sender_email && f.content === m.content
-    )
-  );
-  return [...fetched, ...pendingTemps];
-}
+import { PAGE_SIZE, mergePage, olderCursor, toChronological } from '@/lib/messagePaging';
 
 export default function ChatWindow({ conversationId, conversation, currentUser, onBack }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [sending, setSending] = useState(false);
   const [pendingFile, setPendingFile] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
@@ -173,10 +162,9 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
 
     const refresh = () => {
       if (document.visibilityState === 'hidden') return;
-      client.entities.Message
-        .filter({ conversation_id: conversationId }, 'created_date', 100)
-        .then((fetched) => {
-          setMessages((prev) => mergeMessages(prev, fetched));
+      client.entities.Message.page(conversationId)
+        .then((rows) => {
+          setMessages((prev) => mergePage(prev, toChronological(rows)));
         })
         .catch(() => {});
       client.entities.Conversation.get(conversationId)
@@ -201,9 +189,29 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const loadMessages = () => {
     if (!conversationId) return;
     setLoading(true);
-    client.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
-      .then(setMessages)
+    setLoadError(false);
+    client.entities.Message.page(conversationId)
+      .then((rows) => {
+        setMessages(toChronological(rows));
+        setHasOlder(rows.length === PAGE_SIZE);
+      })
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
+  };
+
+  const loadOlder = async () => {
+    const before = olderCursor(messages);
+    if (!before || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const rows = await client.entities.Message.page(conversationId, { before });
+      setMessages((prev) => mergePage(prev, toChronological(rows)));
+      setHasOlder(rows.length === PAGE_SIZE);
+    } catch {
+      // Keep the button so the user can try again.
+    } finally {
+      setLoadingOlder(false);
+    }
   };
 
   const handleSend = async (content) => {
@@ -337,8 +345,9 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   };
 
   const handlePullRefresh = async () => {
-    await client.entities.Message.filter({ conversation_id: conversationId }, 'created_date', 100)
-      .then(setMessages);
+    await client.entities.Message.page(conversationId)
+      .then((rows) => setMessages((prev) => mergePage(prev, toChronological(rows))))
+      .catch(() => {});
     animate(pullY, 0, { type: 'spring', stiffness: 300, damping: 30 });
   };
 
@@ -424,8 +433,25 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
             <div className="flex justify-center py-8">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
             </div>
+          ) : loadError ? (
+            <div className="text-center py-12 text-sm text-muted-foreground">
+              Could not load messages.{' '}
+              <button onClick={loadMessages} className="text-primary font-medium">Try again</button>
+            </div>
           ) : (
             <>
+              {hasOlder && (
+                <div className="flex justify-center my-2">
+                  <button
+                    onClick={loadOlder}
+                    disabled={loadingOlder}
+                    className="px-3 py-1 rounded-full bg-secondary text-xs text-foreground font-medium flex items-center gap-1"
+                  >
+                    {loadingOlder && <Loader2 className="w-3 h-3 animate-spin" />}
+                    Load older messages
+                  </button>
+                </div>
+              )}
               {groupedMessages.map((item, idx) => {
                 if (item.type === 'date') {
                   return (

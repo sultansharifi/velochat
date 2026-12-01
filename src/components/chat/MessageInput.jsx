@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Smile, Paperclip, Mic, X } from 'lucide-react';
+import { Send, Paperclip, Mic, X } from 'lucide-react';
 import { messagePreview } from '@/lib/messageStatus';
 
 export default function MessageInput({ onSend, onFileSelect, onStartVoice, disabled, replyTo, replyToLabel, onCancelReply }) {
@@ -49,9 +49,6 @@ export default function MessageInput({ onSend, onFileSelect, onStartVoice, disab
         </div>
       )}
       <div className="flex items-end gap-1 max-w-4xl mx-auto">
-        <button aria-label="Emoji" className="p-2 rounded-full hover:bg-secondary transition-colors flex-shrink-0 mb-0.5">
-          <Smile className="w-5 h-5 text-muted-foreground" />
-        </button>
 
         <div className="flex-1 relative">
           <textarea

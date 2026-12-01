@@ -45,7 +45,7 @@ export default function SetupProfile({ onComplete }) {
           <div className="w-20 h-20 rounded-full bg-primary flex items-center justify-center mx-auto mb-4 shadow-xl">
             <MessageCircle className="w-10 h-10 text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Welcome to Telegram</h1>
+          <h1 className="text-2xl font-bold text-foreground">Welcome to Velochat</h1>
           <p className="text-muted-foreground mt-2 text-sm">Set up your profile to get started</p>
         </div>
 

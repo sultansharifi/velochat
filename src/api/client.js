@@ -158,6 +158,20 @@ storyEntity.update = async (id, values) => {
   return updateStory(id, values);
 };
 
+// Messages page newest-first: `before` is an ISO timestamp cursor (exclusive),
+// so older history is reachable however long the conversation gets.
+const messageEntity = createEntity('messages');
+/** @param {string} conversationId @param {{ before?: string, limit?: number }} [opts] */
+messageEntity.page = async (conversationId, { before = undefined, limit = 100 } = {}) => {
+  let query = supabase.from('messages').select('*')
+    .eq('conversation_id', conversationId)
+    .order('created_date', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit);
+  if (before) query = query.lt('created_date', before);
+  return unwrap(await query) || [];
+};
+
 async function loadCurrentUser() {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError || !userData?.user) {
@@ -337,7 +351,7 @@ export const client = {
   entities: {
     User: createEntity('profiles'),
     Conversation: createEntity('conversations'),
-    Message: createEntity('messages'),
+    Message: messageEntity,
     Story: storyEntity,
     Call: createEntity('calls'),
     CallSignal: createEntity('call_signals'),

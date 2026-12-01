@@ -71,7 +71,7 @@ export default function WelcomeScreen() {
         <MessageCircle className="w-10 h-10 text-white" />
       </div>
 
-      <h1 className="text-2xl font-bold text-foreground mb-2">Telegram</h1>
+      <h1 className="text-2xl font-bold text-foreground mb-2">Velochat</h1>
       <p className="text-sm text-muted-foreground mb-8 text-center">
         {mode === 'signup' ? 'Create your account to get started' : 'Sign in to your account to continue'}
       </p>

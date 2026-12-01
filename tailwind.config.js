@@ -53,11 +53,11 @@ module.exports = {
   				'4': 'hsl(var(--chart-4))',
   				'5': 'hsl(var(--chart-5))'
   			},
-        telegram: {
-          blue: 'hsl(var(--telegram-blue))',
-          dark: 'hsl(var(--telegram-dark))',
-          light: 'hsl(var(--telegram-light))',
-          green: 'hsl(var(--telegram-green))',
+        brand: {
+          blue: 'hsl(var(--brand-blue))',
+          dark: 'hsl(var(--brand-dark))',
+          light: 'hsl(var(--brand-light))',
+          green: 'hsl(var(--brand-green))',
         },
         'message-out': 'hsl(var(--message-out))',
         'message-in': 'hsl(var(--message-in))',

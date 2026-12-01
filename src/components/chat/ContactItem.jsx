@@ -52,7 +52,6 @@ export default function ContactItem({ conversation, isActive, onClick, currentUs
             {getInitials(otherName)}
           </div>
         )}
-        {!isGroup && <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-telegram-green border-2 border-card" />}
       </div>
       <div className="flex-1 min-w-0 text-left">
         <div className="flex items-center justify-between">
