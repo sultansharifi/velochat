@@ -80,13 +80,15 @@
 
 	# Access log without query strings, headers or client addresses: no tokens
 	# and no IP addresses are ever written to disk (zero-access metadata).
+	# The URI keeps only its first two segments (/v1/username, /v1/groups):
+	# the rest names accounts, groups, usernames or channels.
 	log {
 		output file /var/log/caddy/velochat-access.log {
 			roll_size 50MiB
 			roll_keep 5
 		}
 		format filter {
-			request>uri regexp \?.*$ ""
+			request>uri regexp ^(/[^/?]*/?[^/?]*).*$ "$1"
 			request>headers delete
 			request>remote_ip delete
 			request>remote_port delete

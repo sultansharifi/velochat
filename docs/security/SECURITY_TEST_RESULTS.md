@@ -364,3 +364,12 @@ Setup: one 4-vCPU, 15 GB container running the release server, PostgreSQL 16 and
 | Same drill with 500 users for 30 s | pass (502 of 502 queued messages) |
 | Not covered | restore onto a new server (roles are cluster-wide: on a fresh cluster the migrations' role statements, or `pg_dumpall --roles-only`, run first); encrypted off-site backups and point-in-time recovery (pgBackRest/WAL-G, planned in DATA_FLOW_AND_DATABASE.md); attachment and backup blob directories |
 
+## v2 — Phase 5 internal review fixes, 2026-12-01
+See [INTERNAL_REVIEW_2026-12.md](INTERNAL_REVIEW_2026-12.md).
+| Check | Result |
+|---|---|
+| `tests/log_privacy.rs`: requests to `/v1/username/<name>`, `/v1/keys/bundles/<account>`, `/v1/channels/<handle>/posts` and an unknown path, with logs captured at DEBUG | the log names `/v1/username/{name}` and `/v1/keys/bundles/{account_id}`, and **none of the four identifiers**; the same test **fails on the previous code** (the raw path appeared in the span) |
+| CI edge check: requests with a username and a group id in the path | the access log must not contain them and must show `/v1/username` (runs in CI; Caddy is not run locally) |
+| SQL D07 after migration 0018: `ops_readonly` reading envelope ids, devices or times | refused (42501); `delivery.queue_stats` readable; 316 SQL checks pass |
+| Catalog review: 8 `SECURITY DEFINER` functions, all with `search_path=''` and no `PUBLIC` execute; service roles `NOLOGIN`, no superuser or `BYPASSRLS`, no role memberships | as expected |
+
