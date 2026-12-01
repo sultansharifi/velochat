@@ -10,7 +10,7 @@
 //!
 //! The 32-byte database key is random and lives in the platform keystore
 //! (Android Keystore, iOS Keychain), not on disk next to the database; the
-//! app passes it to [`EncryptedStore::open`]. It is used as a raw SQLCipher
+//! app's [`KeyVault`] hands it to [`EncryptedStore::open_in_vault`]. It is used as a raw SQLCipher
 //! key, without passphrase stretching, because it is already random.
 //!
 //! No cryptography is implemented here: page encryption is SQLCipher's and
@@ -33,10 +33,12 @@ mod backup;
 mod history;
 mod requests;
 mod safety;
+mod vault;
 pub use backup::{RecoveryKey, MAX_BACKUP};
 pub use history::{Cursor, StoredMessage, MAX_BODY};
 pub use requests::ConversationState;
 pub use safety::{compare_scanned, safety_number, SafetyNumber, Verification};
+pub use vault::{KeyVault, VaultError};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 type SignalResult<T> = Result<T, SignalProtocolError>;
@@ -91,6 +93,10 @@ pub enum StoreError {
     NotCurrentIdentity,
     #[error("safety number: {0}")]
     Fingerprint(String),
+    #[error("the store's key is not in the keystore")]
+    KeyMissing,
+    #[error(transparent)]
+    Vault(#[from] VaultError),
     #[error("a store already exists at that path")]
     AlreadyExists,
     #[error("not a recovery key")]

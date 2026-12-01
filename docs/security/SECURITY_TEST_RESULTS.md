@@ -373,3 +373,11 @@ See [INTERNAL_REVIEW_2026-12.md](INTERNAL_REVIEW_2026-12.md).
 | SQL D07 after migration 0018: `ops_readonly` reading envelope ids, devices or times | refused (42501); `delivery.queue_stats` readable; 316 SQL checks pass |
 | Catalog review: 8 `SECURITY DEFINER` functions, all with `search_path=''` and no `PUBLIC` execute; service roles `NOLOGIN`, no superuser or `BYPASSRLS`, no role memberships | as expected |
 
+## v2 — keystore contract and OpenMLS stable watch, 2026-12-01
+| Check | Result |
+|---|---|
+| `crates/client-store` `cargo test --locked --test vault`: v01 the key is only in the vault (no raw or hex copy in any file) and reopens the store with the same identity; v02 a missing key is `KeyMissing`, no key is made up and the file is unchanged, a missing file is not created; v03 create refuses an existing store (also a lone WAL) and keeps its key; v04 `wipe` deletes the key first and the files, a copy taken before the wipe does not open; v05 a vault that keeps nothing stops creation before any file; v06 an orphan key with no store is replaced | **6 passed** |
+| `crates/client-store` full `cargo test --locked`, clippy `-D warnings`, `cargo fmt --check` | **35 passed**, clean |
+| `v2/scripts/openmls_stable_watch.py` against crates.io: all five OpenMLS pins are `-rc.1`, no stable 0.10.0 / 0.7.0 yet; with stable versions simulated it exits 1 and names each crate | **exit 0** now, **exit 1** simulated |
+| Not yet covered | the Android Keystore and iOS Keychain plugins themselves (they come with the apps); key rotation (SQLCipher rekey) |
+

@@ -17,7 +17,7 @@ No requirement is "Implemented" or "Verified" yet. Standards references are chap
 | SR-C08 | Calls use frame-level E2EE; SFU never receives keys | ASVS V11 | 4 | Packet capture on SFU shows ciphertext frames | **Implemented (key schedule + LiveKit E2EE):** frame keys from MLS exporter / 1:1 offer via `crates/call-keys`, never sent to server or SFU; browser test through a real LiveKit: camera, microphone and screen share; a participant with the wrong key and one with no E2EE (what the SFU forwards) get no picture and no tone, while an unencrypted control does. Packet capture on a production SFU host still open |
 | SR-C09 | Backups encrypted with 256-bit user recovery key; server cannot decrypt | ASVS V11 | 3 | Restore test without key fails | Client and server storage implemented and tested (b01–b05, s10) |
 | **Keys** |||||
-| SR-K01 | Device private keys non-exportable where OS supports; local DB key wrapped by keystore | MASVS-STORAGE | 2 | MASTG tests | Designed |
+| SR-K01 | Device private keys non-exportable where OS supports; local DB key wrapped by keystore | MASVS-STORAGE | 2 | MASTG tests | Store side done (`KeyVault`, tests v01–v06); platform plugins with the apps |
 | SR-K02 | Server operational secrets in SOPS/Vault; none in repo, images or logs | ASVS V13 | 1 | gitleaks, image scan | Designed |
 | SR-K03 | User message keys and server keys strictly separate | ASVS V11 | 1 | Architecture review | Designed |
 | SR-K04 | Prekey rotation (signed prekey ≤ 30 d), one-time prekey replenishment | — | 2 | Tests | Designed |
