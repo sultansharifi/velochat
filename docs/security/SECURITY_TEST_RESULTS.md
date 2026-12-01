@@ -354,3 +354,13 @@ Setup: one 4-vCPU, 15 GB container running the release server, PostgreSQL 16 and
 | Saturation: about 14x the G9 message rate for 90 s: 213,466 requests, 2,230/s | p50 1.25 s, p95 1.5 s (requests queue; the 10-connection pool per role and the shared 4 vCPUs are the limit), still **0 errors and 0 lost messages** | gate fails on latency, as expected; shows the headroom |
 | Not covered | passkey sign-in and prekey upload under load (each user's session is made directly in the database); WebSocket or push delivery; attachments; a separate database host; network latency between proxy, server and database |
 
+## v2 — Phase 5 restore drill, 2026-12-01
+| Check | Result |
+|---|---|
+| `load/restore-drill.sh`, 3,000 users exchanging messages for 60 s on PostgreSQL 16, then a `pg_dump -Fc` backup with a SHA-256 checksum, checksum verified, `pg_restore --exit-on-error` into a new database | backup 1.4 MB in 0.3 s, restore 0.6 s; **row counts equal in all 27 tables** (18,046 rows) |
+| Audit hash chain (`audit.verify_chain()`) on the restored copy, compared with the source | **intact**, same length |
+| Role privileges after restore: `delivery_svc` cannot read accounts, `channels_svc` cannot read the audit log, `auth_svc` can run the channel export | same as the source |
+| A server on the restored database with the users' sessions from before the backup | **0 of 3,000 sessions refused; 2,996 queued messages delivered, 2,996 expected, 0 duplicates** |
+| Same drill with 500 users for 30 s | pass (502 of 502 queued messages) |
+| Not covered | restore onto a new server (roles are cluster-wide: on a fresh cluster the migrations' role statements, or `pg_dumpall --roles-only`, run first); encrypted off-site backups and point-in-time recovery (pgBackRest/WAL-G, planned in DATA_FLOW_AND_DATABASE.md); attachment and backup blob directories |
+

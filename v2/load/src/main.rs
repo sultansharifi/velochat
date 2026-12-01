@@ -19,6 +19,12 @@
 //! Configuration (environment): LOAD_BASE_URL, LOAD_DATABASE_URL, and
 //! optionally LOAD_USERS (3000), LOAD_SECS (300), LOAD_SEND_EVERY (30),
 //! LOAD_FETCH_EVERY (10), LOAD_P95_MS (300), LOAD_P99_MS (1000).
+//!
+//! For the restore drill (`restore-drill.sh`): with LOAD_STATE_FILE set
+//! the run skips the final drain and writes each user's session and the
+//! number of messages still queued; LOAD_MODE=verify then reads that file
+//! against a server on the restored database and checks every user can
+//! still sign in with its old session and finds exactly those messages.
 #![allow(clippy::expect_used)]
 
 use std::collections::BTreeMap;
@@ -197,9 +203,62 @@ fn pct(v: &mut [u32], p: f64) -> f64 {
     f64::from(v[i]) / 1000.0
 }
 
+/// Restore drill, second half: old sessions work and every queued message
+/// is there exactly once.
+async fn verify(base: &str, state_file: &str) {
+    let state: Value =
+        serde_json::from_slice(&std::fs::read(state_file).expect("state file")).expect("json");
+    let users: Vec<User> = state["users"]
+        .as_array()
+        .expect("users")
+        .iter()
+        .map(|u| User {
+            account: u["account"].as_str().expect("a").parse().expect("uuid"),
+            device: u["device"].as_str().expect("d").parse().expect("uuid"),
+            token: u["token"].as_str().expect("t").to_owned(),
+            ip: u["ip"].as_str().expect("ip").to_owned(),
+        })
+        .collect();
+    let want = state["pending"].as_u64().expect("pending");
+    let http = reqwest::Client::new();
+    let stats = Mutex::new(Stats::default());
+    let seen = Mutex::new(std::collections::HashSet::new());
+    for u in &users {
+        while fetch_and_ack(&http, base, u, &stats, &seen).await > 0 {}
+    }
+    let s = stats.lock().await;
+    let ok_fetch = s
+        .status
+        .get(&("GET /v1/messages", 200))
+        .copied()
+        .unwrap_or(0);
+    let refused: u64 = s
+        .status
+        .iter()
+        .filter(|((_, c), _)| !(200..300).contains(c))
+        .map(|(_, v)| *v)
+        .sum();
+    println!(
+        "restored: {} users, sessions refused {refused}, successful fetches {ok_fetch}, messages {} (expected {want}), duplicates {}",
+        users.len(),
+        s.received,
+        s.duplicate
+    );
+    if refused != 0 || s.transport_errors != 0 || s.received != want || s.duplicate != 0 {
+        println!("FAIL");
+        std::process::exit(1);
+    }
+    println!("PASS");
+}
+
 #[tokio::main]
 async fn main() {
     let base = std::env::var("LOAD_BASE_URL").expect("LOAD_BASE_URL");
+    let state_file = std::env::var("LOAD_STATE_FILE").ok();
+    if std::env::var("LOAD_MODE").as_deref() == Ok("verify") {
+        verify(&base, state_file.as_deref().expect("LOAD_STATE_FILE")).await;
+        return;
+    }
     let db = std::env::var("LOAD_DATABASE_URL").expect("LOAD_DATABASE_URL");
     let n = env_num("LOAD_USERS", 3000) as usize;
     let secs = env_num("LOAD_SECS", 300);
@@ -287,6 +346,24 @@ async fn main() {
         t.await.expect("user task");
     }
     let run_secs = t0.elapsed().as_secs_f64();
+
+    if let Some(path) = &state_file {
+        // Restore drill: keep the queues and record what must survive.
+        let s = stats.lock().await;
+        let state = json!({
+            "pending": s.sent - s.received,
+            "users": users.iter().map(|u| json!({
+                "account": u.account, "device": u.device, "token": u.token, "ip": u.ip,
+            })).collect::<Vec<_>>(),
+        });
+        std::fs::write(path, serde_json::to_vec(&state).expect("json")).expect("state file");
+        println!(
+            "state written: {} users, {} messages queued",
+            users.len(),
+            s.sent - s.received
+        );
+        return;
+    }
 
     // Drain: every accepted message must arrive exactly once.
     for u in users.iter() {
