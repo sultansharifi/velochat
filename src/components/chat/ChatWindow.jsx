@@ -8,6 +8,7 @@ import MessageInput from './MessageInput';
 import MediaPreview from './MediaPreview';
 import PinnedBar from './PinnedBar';
 import { messageStatus } from '@/lib/messageStatus';
+import AddMemberDialog from './AddMemberDialog';
 import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
@@ -48,6 +49,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const requestedIds = useRef(new Set());
   const markingRead = useRef(false);
   const lastMessageId = useRef(null);
+  const [showAddMember, setShowAddMember] = useState(false);
   const bottomRef = useRef(null);
   const pullY = useMotionValue(0);
   const myEmail = currentUser?.email?.toLowerCase();
@@ -387,6 +389,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         onBack={onBack}
         onVoiceCall={() => startCall('voice')}
         onVideoCall={() => startCall('video')}
+        onAddMember={() => setShowAddMember(true)}
       />
 
       <PinnedBar
@@ -486,6 +489,15 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
           file={pendingFile}
           onSend={handleSendMedia}
           onCancel={() => setPendingFile(null)}
+        />
+      )}
+
+      {showAddMember && (
+        <AddMemberDialog
+          open={showAddMember}
+          onClose={() => setShowAddMember(false)}
+          conversation={conversation}
+          onAdded={loadMessages}
         />
       )}
 
