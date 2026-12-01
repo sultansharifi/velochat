@@ -37,6 +37,17 @@ same approach Signal's apps use.
   Verification state (`mark_verified`, `verification`,
   `accept_new_identity`, `clear_verified`) persists; after a key change the
   contact shows "changed since verified" until verified again (sf04).
+* Encrypted backups (`RecoveryKey`, `export_backup`, `restore_backup`):
+  sealed with AES-256-GCM under a key derived by HKDF-SHA256 from a random
+  256-bit recovery key, which the user writes down (52 Crockford base32
+  characters; no PIN or password option). The sealed file is itself a
+  SQLCipher database under another HKDF key, so no plaintext is written to
+  disk at any point. A backup keeps the identity key pair, contacts' keys,
+  verified marks and history; it leaves out ratchet sessions, prekeys, MLS
+  state and disappearing messages (b01). A wrong key, any flipped bit or a
+  truncated file is refused and leaves no store behind (b02, b03); the blob
+  holds no plaintext, key or address and differs on every export (b04); a
+  restore never overwrites an existing store (b05).
 * The store refuses to run on a SQLite build without SQLCipher, and checks
   it runs SQLite >= 3.54 (RUSTSEC-2026-0459) on OpenSSL (st06).
 
@@ -44,8 +55,8 @@ No cryptography is implemented here. It is a separate Cargo workspace
 because SQLCipher needs OpenSSL (built from source), which the server's
 policy bans; `deny.toml` allows `openssl-sys` only through `libsqlite3-sys`.
 
-Not yet covered: keystore bindings for Android/iOS, attachments,
-encrypted backup with the recovery key, and atomic multi-store
+Not yet covered: keystore bindings for Android/iOS, uploading the backup
+(server storage comes next), and atomic multi-store
 writes (a crash between libsignal's separate store calls can lose the
 latest ratchet step, as in libsignal's own stores).
 

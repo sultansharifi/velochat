@@ -2571,9 +2571,11 @@ name = "velochat-client-store"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "aes-gcm",
  "async-trait",
  "getrandom 0.3.4",
  "hex",
+ "hkdf",
  "libsignal-protocol",
  "openmls",
  "openmls_basic_credential",
@@ -2582,6 +2584,7 @@ dependencies = [
  "openmls_traits",
  "rand 0.9.5",
  "rusqlite",
+ "sha2",
  "tempfile",
  "thiserror",
  "tokio",
