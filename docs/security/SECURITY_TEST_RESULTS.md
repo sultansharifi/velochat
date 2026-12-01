@@ -199,6 +199,15 @@ See [IP_METADATA.md](IP_METADATA.md).
 | clippy `-D warnings`, cargo-deny | clean |
 | Not yet covered | attachments, encrypted backup with the recovery key, Android/iOS keystore bindings |
 
+## v2 — Phase 2 encrypted attachments, 2026-12-01
+| Check | Result |
+|---|---|
+| `crates/attachment` unit tests: round trip at bucket edges (0 B to 1 MiB); buckets start at 541 B and grow by 5% (under 300 buckets up to 25 MiB); fresh key and nonce per file; a substituted blob, a flipped bit (nonce, body, tag), a wrong key, a lying size and a truncated blob are all refused; no plaintext in the blob; `Secrets` Debug hidden; over 25 MiB refused | **5 passed** |
+| `src/attachments.rs` unit tests: only padded sizes and 32-hex ids accepted (path traversal ids refused); files 0600 in a 0700 directory; rejected uploads leave no file; a blob past its retention time is not served and is deleted; the sweep removes expired blobs and abandoned partial uploads only | **2 passed** |
+| `tests/http.rs`: download is anonymous, byte-exact, `application/octet-stream`, `no-store`; unknown and malformed ids give the same 404; without configuration 503; upload is never accepted without an account | **1 passed** (14 http tests) |
+| Spike `s08_encrypted_attachment_end_to_end` (real server, PostgreSQL 16): Alice uploads a 1 MiB encrypted file (above the 64 KiB limit of every other route), sends the pointer inside a libsignal message; Bob downloads with no account and decrypts. The server directory holds one file named by the random id with exactly the ciphertext, no plaintext and neither account id. A swapped blob is caught by the digest. No token or a bogus token 401, wrong size 400, over the limit 413, rejected uploads leave nothing, unknown id 404 | **1 passed** |
+| Full server suite, clippy `-D warnings`, fmt, cargo-deny | pass |
+| Not yet covered | per-account upload quota (only the per-IP rate limit applies), resumable uploads, thumbnails |
 ## v2 — Phase 2 safety numbers and key-swap detection, 2026-12-01
 | Check | Result |
 |---|---|

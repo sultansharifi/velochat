@@ -9,6 +9,7 @@
 //! end-to-end encrypted envelopes. Encryption happens only on clients.
 
 pub mod app;
+pub mod attachments;
 pub mod client_ip;
 pub mod config;
 pub mod delivery;

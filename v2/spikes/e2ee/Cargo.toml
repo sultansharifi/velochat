@@ -25,6 +25,8 @@ unsafe_code = "forbid"
 
 [dev-dependencies]
 velochat-server = { path = "../../crates/server" }
+velochat-attachment = { path = "../../crates/attachment", version = "0.1.0" }
+tempfile = "3"
 axum = "0.8"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
