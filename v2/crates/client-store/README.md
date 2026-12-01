@@ -55,6 +55,17 @@ same approach Signal's apps use.
   messages before they are stored, also after restart and restore; a
   deleted request can come back as a new one (r01–r04). Schema v5 marks
   conversations that existed before as accepted.
+* Keystore contract (`KeyVault`, `create_in_vault`, `open_in_vault`,
+  `wipe`): each app implements `KeyVault` over its platform keystore
+  (Android Keystore wrapping key, iOS Keychain item
+  `AfterFirstUnlockThisDeviceOnly`, desktop credential store). A store is
+  created only at an empty path, with a fresh key saved and read back from
+  the vault before any database byte is written; the key never appears on
+  disk, raw or hex (v01). A missing key is `KeyMissing`, never a new empty
+  store over the old one (v02); create never replaces a store or its key
+  (v03); a vault that keeps nothing stops creation before any file (v05).
+  `wipe` deletes the key first, so a copy of the file taken earlier stays
+  unreadable (v04). The native keystore plugins come with the apps.
 * The store refuses to run on a SQLite build without SQLCipher, and checks
   it runs SQLite >= 3.54 (RUSTSEC-2026-0459) on OpenSSL (st06).
 
