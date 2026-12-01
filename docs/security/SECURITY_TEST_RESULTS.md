@@ -248,3 +248,12 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `tests/http.rs`: delete routes answer 503 without WebAuthn configuration | pass (14 http tests) |
 | Full server suite, clippy `-D warnings`, fmt, cargo-deny | pass |
 | Not yet covered | data export (SR-V06), deleting attachments the account uploaded (they are unlinked to any account and expire after 30 days) |
+
+## v2 — Phase 3 username discovery and anti-scraping, 2026-12-01
+| Check | Result |
+|---|---|
+| SQL `db/tests/0014_username_lookup_test.sql` UL01–UL13: an exact username resolves to the account id; no prefix, `LIKE` pattern or upper-case match; a deleted account is not found; misses count like hits; the 31st lookup in an hour is refused (SQLSTATE VL429) whether the name exists or not, and refused lookups are not counted; quotas are per account; a new hour allows lookups while the day keeps counting; the daily limit of 100 holds in a fresh hour; a new day resets it; `keys_svc` and `delivery_svc` cannot look up or read quotas; the quota row is deleted with the account | **15 passed** (282 SQL tests in total) |
+| Spike `s12_username_lookup_is_exact_and_limited` (real server, PostgreSQL 16): no token 401; exact name in any case returns only `{account_id}`; prefix and longer names 404; `%` and `*` names 404 without using quota; a scraping account gets 29 misses and 1 hit, then 429 for an existing name; another account is unaffected and its quota shows exactly the 4 well-formed lookups it made | **1 passed** (33 spike tests in total) |
+| `src/discovery_api.rs` unit test: names lower-cased and checked against the username rule (path traversal, wildcards, non-ASCII refused) | pass |
+| Full server suite, clippy `-D warnings`, fmt | pass |
+| Not covered | sign-up farms (bounded by per-IP rate limit and passkey sign-up only), optional phone discovery (no phone numbers are stored) |

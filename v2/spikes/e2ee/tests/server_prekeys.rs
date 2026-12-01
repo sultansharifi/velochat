@@ -2783,3 +2783,95 @@ async fn s11_account_deletion_needs_a_fresh_passkey_and_leaves_nothing() {
 
     db.drop_db().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s12_username_lookup_is_exact_and_limited() {
+    let db = TestDb::new().await;
+    let app = app(&db);
+    let alice = user(&db, "alice").await; // username "alice_user"
+    let bob = user(&db, "bob").await;
+    let mallory = user(&db, "mallory").await;
+
+    let (st, _) = call(&app, "GET", "/v1/username/bob_user", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    // Exact name, typed in any case: the account id and nothing else.
+    let (st, v) = call(
+        &app,
+        "GET",
+        "/v1/username/Bob_User",
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v, json!({"account_id": bob.account}));
+    // No prefix or pattern match; malformed names never reach the database.
+    for probe in ["bob_u", "bob_%25", "bob_user_", "b%2A"] {
+        let (st, _) = call(
+            &app,
+            "GET",
+            &format!("/v1/username/{probe}"),
+            Some(&alice.token),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{probe}");
+    }
+
+    // A scraper burns its quota on misses as fast as on hits: after 29
+    // misses and one hit in the hour, even an existing name is refused.
+    for i in 0..29 {
+        let (st, _) = call(
+            &app,
+            "GET",
+            &format!("/v1/username/guess_{i:04}"),
+            Some(&mallory.token),
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+    }
+    let (st, v) = call(
+        &app,
+        "GET",
+        "/v1/username/bob_user",
+        Some(&mallory.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "30th lookup");
+    assert_eq!(v["account_id"], json!(bob.account));
+    let (st, v) = call(
+        &app,
+        "GET",
+        "/v1/username/alice_user",
+        Some(&mallory.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "31st lookup");
+    assert_eq!(v["error"], "rate_limited");
+
+    // Others are unaffected; Alice used 3 (malformed ones are free).
+    let (st, _) = call(
+        &app,
+        "GET",
+        "/v1/username/mallory_user",
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let mut c = PgConnection::connect(&db.url).await.expect("connect");
+    let used: i32 =
+        sqlx::query_scalar("select hour_count from identity.lookup_quota where account_id = $1")
+            .bind(alice.account)
+            .fetch_one(&mut c)
+            .await
+            .expect("quota");
+    assert_eq!(used, 4);
+
+    db.drop_db().await;
+}
