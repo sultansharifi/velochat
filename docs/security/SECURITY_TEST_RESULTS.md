@@ -271,3 +271,15 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `v2/crates/client-store` `tests/requests.rs`: r01 a conversation never accepted is a request; requests list only conversations with messages, newest first, with a limit; accepting keeps the history and removes it from requests. r02 blocking deletes the history and removes the request; after a restart the conversation is still blocked and a new message is dropped before storage; unblocking accepts it and new messages are stored while the old history stays gone. r03 deleting a request removes its messages and lets a later message arrive as a new request; deleting a non-request does nothing. r04 accepted, blocked and pending states survive an encrypted backup and restore, and a blocked sender is still dropped after restore | **4 passed** (29 store tests in total) |
 | clippy `-D warnings`, fmt | clean |
 | Not covered | the v4 to v5 upgrade path of a store with existing conversations (checked by reading the migration only); the app's own behaviour (no profile key, receipts or typing to requests; key rotation after blocking) is for the v2 app |
+
+## v2 — Phase 4 short-lived TURN credentials, 2026-12-01
+| Check | Result |
+|---|---|
+| `crates/server/tests/coturn.rs` against a **real coturn 4.6** (`use-auth-secret`) with coturn's own `turnutils_uclient`: a credential from `calls::issue` allocates a relay and echoes 3 packets with 0 % loss; a credential issued 20 minutes ago with a 10-minute lifetime is refused; a credential signed with another secret is refused; a valid credential with its expiry edited to a day later is refused | **1 passed** (runs in CI, `rust` job installs coturn) |
+| `src/calls.rs` unit tests: the HMAC-SHA1 credential matches a vector computed independently with Python's `hmac`; expiry is now + TTL and the policy is `relay`; two nonces give unrelated usernames and credentials | **3 passed** |
+| `src/config.rs`: `turn:`/`turns:` URIs accepted; `stun:` alone or mixed in refused; secret shorter than 32 characters refused; URIs without secret and secret without URIs refused; TTL below 60 s refused; `Debug` output does not contain the secret | pass |
+| `tests/http.rs`: 503 when no relay is configured; 401 and no `ice_servers` without a valid bearer token | pass (15 http tests) |
+| Spike `s14_turn_credentials_are_short_lived_relay_only_and_anonymous` (real server, PostgreSQL 16): no token 401; a signed-in device gets one ICE server with the configured URI, `relay` policy and an expiry 10 minutes out; the username starts with that expiry and the credential verifies; the reply contains no account id, device id, access token or shared secret; a second request gets another username | **1 passed** (35 spike tests in total) |
+| `deploy/turnserver.conf` loaded by coturn with no configuration errors; a credential minted with its secret allocates; relaying to a loopback peer is refused with `403 Forbidden IP` | checked locally by hand |
+| Full server suite (with `--include-ignored`), clippy `-D warnings`, fmt, cargo-deny | pass |
+| Not covered | TLS on 5349 (needs the real certificate on media-1); packet capture of a real call through the relay (with the call client) |

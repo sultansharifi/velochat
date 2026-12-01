@@ -231,6 +231,38 @@ async fn passkey_routes_are_unavailable_without_configuration() {
     }
 }
 
+#[tokio::test]
+async fn turn_credentials_need_configuration_and_a_session() {
+    // No relay configured: 503, before any authentication.
+    let res = app_with(Config::default())
+        .oneshot(req("POST", "/v1/calls/turn", Body::empty(), [10, 0, 0, 7]))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Configured: no credentials without a valid bearer token.
+    let cfg = Config {
+        turn: Some(velochat_server::config::TurnConfig {
+            uris: vec!["turns:media.example.org:5349".into()],
+            secret: velochat_server::config::Secret::new("t".repeat(32)),
+            ttl: std::time::Duration::from_secs(600),
+        }),
+        ..Config::default()
+    };
+    let store = velochat_server::sessions::SessionStore::connect_lazy(
+        "postgres://nobody@127.0.0.1:1/none",
+        None,
+    )
+    .unwrap();
+    let app = router(AppState::with_sessions(cfg, Some(store)));
+    let res = app
+        .oneshot(req("POST", "/v1/calls/turn", Body::empty(), [10, 0, 0, 7]))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert!(json(res).await.get("ice_servers").is_none());
+}
+
 fn cors_app() -> Router {
     let cfg = Config {
         allowed_origins: vec!["https://app.example.org".parse().unwrap()],

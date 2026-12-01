@@ -2964,3 +2964,66 @@ async fn s13_account_export_holds_what_the_server_stores_and_no_secrets() {
     }
     db.drop_db().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s14_turn_credentials_are_short_lived_relay_only_and_anonymous() {
+    let db = TestDb::new().await;
+    let secret = "s14-turn-secret-for-tests-only-0123456789";
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        turn: Some(velochat_server::config::TurnConfig {
+            uris: vec!["turns:media.example.org:5349?transport=tcp".into()],
+            secret: Secret::new(secret),
+            ttl: std::time::Duration::from_secs(600),
+        }),
+        ..Config::default()
+    };
+    let app = router(AppState::new(cfg).expect("state"));
+    let alice = user(&db, "alice").await;
+
+    let (st, body) = call(&app, "POST", "/v1/calls/turn", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert!(body.get("ice_servers").is_none());
+
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .expect("clock")
+        .as_secs();
+    let (st, a) = call(&app, "POST", "/v1/calls/turn", Some(&alice.token), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(a["ice_transport_policy"], "relay");
+    let exp = a["expires_at_unix"].as_u64().expect("expiry");
+    assert!(
+        (now + 590..=now + 610).contains(&exp),
+        "expiry {exp} not ~10 min"
+    );
+    let s = &a["ice_servers"][0];
+    assert_eq!(
+        s["urls"],
+        json!(["turns:media.example.org:5349?transport=tcp"])
+    );
+    let username = s["username"].as_str().expect("username");
+    assert!(username.starts_with(&format!("{exp}:")));
+    assert_eq!(
+        s["credential"].as_str().expect("credential"),
+        velochat_server::calls::credential(secret.as_bytes(), username)
+    );
+
+    // Nothing in the reply identifies the caller or reveals the secret.
+    let text = a.to_string();
+    for (what, leak) in [
+        ("the account id", alice.account.to_string()),
+        ("the device id", alice.device.to_string()),
+        ("the access token", alice.token.clone()),
+        ("the shared secret", secret.to_owned()),
+    ] {
+        assert!(!text.contains(&leak), "TURN reply contains {what}");
+    }
+
+    // A second request gets an unrelated username.
+    let (_, b) = call(&app, "POST", "/v1/calls/turn", Some(&alice.token), None).await;
+    assert_ne!(b["ice_servers"][0]["username"], s["username"]);
+    db.drop_db().await;
+}

@@ -76,6 +76,18 @@ pub struct Config {
     pub fcm_service_account_file: Option<std::path::PathBuf>,
     /// APNs token-auth settings (`VELOCHAT_APNS_*`).
     pub apns: Option<ApnsSettings>,
+    /// coturn relay for calls (`VELOCHAT_TURN_*`). Without it,
+    /// `/v1/calls/turn` answers 503.
+    pub turn: Option<TurnConfig>,
+}
+
+/// coturn with `use-auth-secret`: the URIs clients connect to, the shared
+/// secret, and how long one credential is accepted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnConfig {
+    pub uris: Vec<String>,
+    pub secret: Secret,
+    pub ttl: Duration,
 }
 
 /// Where the APNs `.p8` key is and how to address Apple.
@@ -126,6 +138,7 @@ impl Default for Config {
             backup_ttl: Duration::from_secs(90 * 24 * 3600),
             fcm_service_account_file: None,
             apns: None,
+            turn: None,
         }
     }
 }
@@ -271,6 +284,28 @@ impl Config {
                 })
             }
         }
+        match (get("VELOCHAT_TURN_URIS"), get("VELOCHAT_TURN_SECRET")) {
+            (None, None) => {}
+            (Some(uris), Some(secret)) => {
+                let ttl = match get("VELOCHAT_TURN_TTL_SECS") {
+                    None => Duration::from_secs(600),
+                    Some(v) => Duration::from_secs(parse_in_range(
+                        "VELOCHAT_TURN_TTL_SECS",
+                        &v,
+                        60,
+                        86_400,
+                    )?),
+                };
+                cfg.turn = Some(parse_turn(&uris, Secret::new(secret), ttl)?);
+            }
+            _ => {
+                return Err(ConfigError::Invalid {
+                    name: "VELOCHAT_TURN_URIS",
+                    reason: "VELOCHAT_TURN_URIS and VELOCHAT_TURN_SECRET must be set together"
+                        .into(),
+                })
+            }
+        }
         if let Some(v) = get("VELOCHAT_ALLOWED_ORIGINS") {
             cfg.allowed_origins = v
                 .split(',')
@@ -285,6 +320,35 @@ impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
     }
+}
+
+/// Relay URIs only (`turn:`/`turns:`): a `stun:` server would let peers
+/// fall back to direct connections that expose IP addresses.
+fn parse_turn(uris: &str, secret: Secret, ttl: Duration) -> Result<TurnConfig, ConfigError> {
+    let uris: Vec<String> = uris
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let ok = |u: &String| {
+        (u.starts_with("turn:") || u.starts_with("turns:"))
+            && u.len() <= 256
+            && u.bytes().all(|b| b.is_ascii_graphic())
+    };
+    if uris.is_empty() || !uris.iter().all(ok) {
+        return Err(ConfigError::Invalid {
+            name: "VELOCHAT_TURN_URIS",
+            reason: "expected comma-separated turn: or turns: URIs".into(),
+        });
+    }
+    if secret.expose().len() < 32 {
+        return Err(ConfigError::Invalid {
+            name: "VELOCHAT_TURN_SECRET",
+            reason: "must be at least 32 characters".into(),
+        });
+    }
+    Ok(TurnConfig { uris, secret, ttl })
 }
 
 fn absolute(name: &'static str, v: &str) -> Result<std::path::PathBuf, ConfigError> {
@@ -433,6 +497,46 @@ mod tests {
         assert!(err.is_err());
         let err = Config::from_lookup(lookup(&[("VELOCHAT_REQUEST_TIMEOUT_SECS", "0")]));
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn turn_config_is_validated() {
+        let secret = "s".repeat(32);
+        let ok = Config::from_lookup(lookup(&[
+            (
+                "VELOCHAT_TURN_URIS",
+                "turns:media.example.org:5349?transport=tcp, turn:media.example.org:3478",
+            ),
+            ("VELOCHAT_TURN_SECRET", &secret),
+        ]))
+        .unwrap();
+        let t = ok.turn.unwrap();
+        assert_eq!(t.uris.len(), 2);
+        assert_eq!(t.ttl, Duration::from_secs(600));
+        assert!(!format!("{t:?}").contains(&secret));
+        for bad in [
+            vec![
+                ("VELOCHAT_TURN_URIS", "stun:media.example.org:3478"),
+                ("VELOCHAT_TURN_SECRET", secret.as_str()),
+            ],
+            vec![
+                ("VELOCHAT_TURN_URIS", "turn:a, stun:b"),
+                ("VELOCHAT_TURN_SECRET", secret.as_str()),
+            ],
+            vec![
+                ("VELOCHAT_TURN_URIS", "turn:a"),
+                ("VELOCHAT_TURN_SECRET", "short"),
+            ],
+            vec![("VELOCHAT_TURN_URIS", "turn:a")],
+            vec![("VELOCHAT_TURN_SECRET", secret.as_str())],
+            vec![
+                ("VELOCHAT_TURN_URIS", "turn:a"),
+                ("VELOCHAT_TURN_SECRET", secret.as_str()),
+                ("VELOCHAT_TURN_TTL_SECS", "5"),
+            ],
+        ] {
+            assert!(Config::from_lookup(lookup(&bad)).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

@@ -12,6 +12,7 @@ pub mod account_api;
 pub mod app;
 pub mod attachments;
 pub mod backups;
+pub mod calls;
 pub mod client_ip;
 pub mod config;
 pub mod delivery;
