@@ -4611,6 +4611,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "velochat-call-keys"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hex",
+ "hkdf 0.12.4",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "velochat-server"
 version = "0.1.0"
 dependencies = [

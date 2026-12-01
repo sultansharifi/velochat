@@ -26,6 +26,7 @@ unsafe_code = "forbid"
 [dev-dependencies]
 velochat-server = { path = "../../crates/server" }
 velochat-attachment = { path = "../../crates/attachment", version = "0.1.0" }
+velochat-call-keys = { path = "../../crates/call-keys", version = "0.1.0" }
 tempfile = "3"
 jsonwebtoken = "9"
 axum = "0.8"

@@ -1,0 +1,21 @@
+[package]
+name = "velochat-call-keys"
+version = "0.1.0"
+description = "Velochat call key schedule: LiveKit room secret and end-to-end frame keys from an MLS exporter or a 1:1 call secret"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hkdf = "0.12"
+sha2 = "0.10"
+getrandom = "0.3"
+zeroize = "1"
+thiserror = "2"
+
+[dev-dependencies]
+hex = "0.4"

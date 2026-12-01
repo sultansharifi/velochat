@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Velochat call E2EE test</title>
+<script src="/livekit-client.umd.js"></script>
+<script>
+// One call participant. The harness calls window.joinCall(...) and then
+// reads window.report().
+const LK = window.LivekitClient;
+let room;
+const state = { encryptionErrors: 0, errors: [] };
+
+function b64ToBuf(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out.buffer;
+}
+
+window.joinCall = async ({ url, token, frameKey, publish }) => {
+  const opts = {};
+  let keyProvider;
+  if (frameKey) {
+    keyProvider = new LK.ExternalE2EEKeyProvider();
+    opts.e2ee = { keyProvider, worker: new Worker('/livekit-client.e2ee.worker.js') };
+  }
+  room = new LK.Room(opts);
+  room.on(LK.RoomEvent.EncryptionError, () => { state.encryptionErrors++; });
+  if (keyProvider) {
+    // Raw 32-byte key material: LiveKit derives the AES-GCM key with HKDF.
+    await keyProvider.setKey(b64ToBuf(frameKey));
+    await room.setE2EEEnabled(true);
+  }
+  await room.connect(url, token);
+  if (publish) {
+    await room.localParticipant.enableCameraAndMicrophone();
+  }
+  return room.localParticipant.identity;
+};
+
+window.report = async () => {
+  let framesDecoded = 0, framesReceived = 0, bytesReceived = 0;
+  const remote = [];
+  for (const p of room.remoteParticipants.values()) {
+    remote.push({ identity: p.identity, isEncrypted: p.isEncrypted });
+    for (const pub of p.trackPublications.values()) {
+      if (!pub.track || pub.kind !== 'video') continue;
+      const stats = await pub.track.receiver.getStats();
+      stats.forEach((s) => {
+        if (s.type === 'inbound-rtp') {
+          framesDecoded += s.framesDecoded || 0;
+          framesReceived += s.framesReceived || 0;
+          bytesReceived += s.bytesReceived || 0;
+        }
+      });
+    }
+  }
+  return { framesDecoded, framesReceived, bytesReceived, remote,
+           encryptionErrors: state.encryptionErrors,
+           e2ee: room.isE2EEEnabled };
+};
+</script>
