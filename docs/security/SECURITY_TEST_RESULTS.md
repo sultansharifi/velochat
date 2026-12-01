@@ -314,7 +314,7 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `src/channels_api.rs` unit tests: handle rule matches the database (path traversal, upper case, non-ASCII, length); text limits count characters and refuse control codes | **2 passed** |
 | `tests/http.rs`: channel and moderation routes answer 503 without a database | pass (17 http tests) |
 | Full server suite (with `--include-ignored`), clippy `-D warnings`, fmt | pass |
-| Not covered | communities (groups of channels) and voice rooms; appeals for moderation decisions; media in channel posts; the app's own "not end-to-end encrypted" label |
+| Not covered | appeals for moderation decisions; media in channel posts; the app's own "not end-to-end encrypted" label |
 
 ## v2 — Phase 4 voice rooms, screen sharing and the SFU's view, 2026-12-01
 | Check | Result |
@@ -323,3 +323,12 @@ See [IP_METADATA.md](IP_METADATA.md).
 | Same run, control room without E2EE: a participant without E2EE decoded camera and screen and heard the tone, so the zeros above come from the encryption and not from the measurement | pass |
 | Spike `g11_late_joiner_finds_the_room_but_not_earlier_frame_keys` (OpenMLS): Dave, added while the room is open, gets the room's join secret from an application message in the new epoch, derives the same frame key as Alice and Bob, and that key differs from the one used before he joined | **1 passed** (11 MLS spike tests) |
 | Not covered | packet capture on a production SFU host; removing a member's connection from a running room; mobile clients; voice-room UI |
+
+## v2 — Phase 4 communities (groups of public channels, not E2EE), 2026-12-01
+| Check | Result |
+|---|---|
+| SQL `db/tests/0017_communities_test.sql` CM01–CM14: create and own a community; taken, upper-case, short handles and empty titles refused; 5 per account; the owner lists only channels it also owns (not another's, not one it only administers), and nobody lists into another's community; a channel is in at most one community; listed channels in order, suspended channels hidden; a reader cannot take a channel out, the channel's own owner and the community owner can; 50 channels per community; only moderators suspend and only with a reason category; a suspended community is hidden, cannot gain channels, and is audited once while its channels stay up; `channels_svc` cannot lift a suspension or move channels between communities; `delivery_svc`, `keys_svc` and `auth_svc` cannot touch communities; the export lists owned communities with channel counts; deleting an owner deletes its communities but not channels listed in them | **14 passed** (316 SQL checks in total) |
+| Spike `s17_communities_list_only_their_owners_channels` (real server, PostgreSQL 16, pools as `auth_svc` and `channels_svc`): no token 401; create 201 with `e2ee:false`; taken handle 409; `../town` 400; the owner lists her channel 204, Bob's channel 403, unknown channel 404, Bob listing into hers 403; Bob reads it with `e2ee:false` on the community and the channel and no owner id; Bob cannot take her channel out (403), she can (204); a non-moderator's suspension 404, a free-text reason 400, a moderator's 204 and then the community is 404 while its channel still answers; the export lists the community with 1 channel | **1 passed** |
+| `tests/http.rs`: community route answers 503 without a database | pass (17 http tests) |
+| Full server suite, clippy `-D warnings`, fmt | pass |
+| Not covered | reporting a community itself (posts in its channels can be reported); appeals; the apps' community screens |

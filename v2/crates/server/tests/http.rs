@@ -283,6 +283,7 @@ async fn channel_routes_answer_503_without_database() {
         ("GET", "/v1/channels/olga_news"),
         ("GET", "/v1/channels/olga_news/posts"),
         ("GET", "/v1/moderation/queue"),
+        ("GET", "/v1/communities/olga_town"),
     ] {
         let res = app_with(Config::default())
             .oneshot(req(method, path, Body::empty(), [10, 0, 0, 6]))

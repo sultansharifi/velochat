@@ -15,6 +15,14 @@
 //! * `GET    /v1/moderation/queue`                 instance moderators only
 //! * `POST   /v1/moderation/posts/{id}`            `{action: remove|dismiss|suspend, reason?}`
 //!
+//! Communities (groups of channels, also public):
+//!
+//! * `POST   /v1/communities`                            create `{handle, title, about?}`
+//! * `GET    /v1/communities/{handle}`                   info and its channels
+//! * `PUT    /v1/communities/{handle}/channels/{channel}` owner lists a channel it also owns
+//! * `DELETE /v1/communities/{handle}/channels/{channel}` community or channel owner takes it out
+//! * `POST   /v1/moderation/communities/{handle}`        `{reason}`: moderators suspend
+//!
 //! The server keeps no record of who reads or follows a channel and no
 //! author per post. Reports carry a reason category only, never text.
 //! Moderators are added by the operator in the database, never via the API.
@@ -47,6 +55,16 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/channel-posts/{id}/report", post(report))
         .route("/v1/moderation/queue", get(queue))
         .route("/v1/moderation/posts/{id}", post(moderate))
+        .route("/v1/communities", post(create_community))
+        .route("/v1/communities/{handle}", get(community_info))
+        .route(
+            "/v1/communities/{handle}/channels/{channel}",
+            put(list_channel).delete(unlist_channel),
+        )
+        .route(
+            "/v1/moderation/communities/{handle}",
+            post(suspend_community),
+        )
 }
 
 fn store(state: &AppState) -> Result<&ChannelStore, ApiError> {
@@ -328,6 +346,139 @@ async fn moderate(
     }
     if store(&state)?
         .moderate(m, id, &req.action, req.reason.as_deref())
+        .await
+        .map_err(internal)?
+    {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::NotFound)
+    }
+}
+
+async fn create_community(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<CreateRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let store = store(&state)?;
+    let p = principal(&state, &headers).await?;
+    let Json(req) = body.map_err(|_| ApiError::BadRequest)?;
+    if !valid_handle(&req.handle) || !text_ok(&req.title, 1, 128) || !text_ok(&req.about, 0, 1024) {
+        return Err(ApiError::BadRequest);
+    }
+    match store
+        .create_community(p.account_id, &req.handle, &req.title, &req.about)
+        .await
+        .map_err(internal)?
+    {
+        Created::Ok(id) => Ok((
+            StatusCode::CREATED,
+            Json(json!({"id": id, "handle": req.handle, "e2ee": false})),
+        )),
+        Created::HandleTaken => Err(ApiError::HandleTaken),
+        Created::Limited => Err(ApiError::RateLimited),
+    }
+}
+
+async fn community_id(store: &ChannelStore, handle: &str) -> Result<Uuid, ApiError> {
+    if !valid_handle(handle) {
+        return Err(ApiError::NotFound);
+    }
+    store
+        .community_by_handle(handle)
+        .await
+        .map_err(internal)?
+        .map(|c| c.id)
+        .ok_or(ApiError::NotFound)
+}
+
+async fn community_info(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(handle): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = store(&state)?;
+    principal(&state, &headers).await?;
+    if !valid_handle(&handle) {
+        return Err(ApiError::NotFound);
+    }
+    let c = store
+        .community_by_handle(&handle)
+        .await
+        .map_err(internal)?
+        .ok_or(ApiError::NotFound)?;
+    let channels: Vec<Value> = store
+        .community_channels(c.id)
+        .await
+        .map_err(internal)?
+        .into_iter()
+        .map(|l| json!({"id": l.id, "handle": l.handle, "title": l.title, "e2ee": false}))
+        .collect();
+    Ok(Json(json!({
+        "id": c.id, "handle": c.handle, "title": c.title, "about": c.about,
+        "created_at_us": c.created_at_us, "channels": channels, "e2ee": false,
+    })))
+}
+
+async fn community_channel(
+    state: AppState,
+    headers: HeaderMap,
+    handle: String,
+    channel: String,
+    list: bool,
+) -> Result<StatusCode, ApiError> {
+    let store = store(&state)?;
+    let p = principal(&state, &headers).await?;
+    let comm = community_id(store, &handle).await?;
+    let chan = channel_id(store, &channel).await?;
+    if store
+        .community_channel(p.account_id, comm, chan, list)
+        .await
+        .map_err(internal)?
+    {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::Forbidden)
+    }
+}
+
+async fn list_channel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((handle, channel)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    community_channel(state, headers, handle, channel, true).await
+}
+
+async fn unlist_channel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((handle, channel)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    community_channel(state, headers, handle, channel, false).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SuspendRequest {
+    reason: String,
+}
+
+async fn suspend_community(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(handle): Path<String>,
+    body: Result<Json<SuspendRequest>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let m = moderator(&state, &headers).await?;
+    let Json(req) = body.map_err(|_| ApiError::BadRequest)?;
+    if !REASONS.contains(&req.reason.as_str()) {
+        return Err(ApiError::BadRequest);
+    }
+    let store = store(&state)?;
+    let comm = community_id(store, &handle).await?;
+    if store
+        .suspend_community(m, comm, &req.reason)
         .await
         .map_err(internal)?
     {
