@@ -42,6 +42,8 @@ pub struct AppState {
     pub sender_certs: Option<Arc<SenderCertIssuer>>,
     /// `None` when no relying party is configured: passkey routes answer 503.
     pub webauthn: Option<Arc<Webauthn>>,
+    /// `None` without `VELOCHAT_ATTACHMENT_DIR`: attachment routes answer 503.
+    pub attachments: Option<Arc<crate::attachments::AttachmentStore>>,
 }
 
 impl AppState {
@@ -85,6 +87,12 @@ impl AppState {
                 .map_err(|_| tracing::error!("cannot build WebAuthn relying party"))
                 .ok()
         });
+        let attachments = config.attachment_dir.as_ref().map(|dir| {
+            Arc::new(crate::attachments::AttachmentStore::new(
+                dir.clone(),
+                config.attachment_ttl,
+            ))
+        });
         let sender_certs = config
             .sender_cert
             .as_ref()
@@ -98,6 +106,7 @@ impl AppState {
             delivery: None,
             sender_certs,
             webauthn,
+            attachments,
         }
     }
 }
@@ -229,6 +238,18 @@ pub fn router(state: AppState) -> Router {
             StatusCode::REQUEST_TIMEOUT,
             cfg.request_timeout,
         ))
+        // Attachments are the only large bodies: their own limit and timeout.
+        .merge(
+            crate::attachments::routes()
+                .layer(DefaultBodyLimit::max(crate::attachments::MAX_BLOB))
+                .layer(tower_http::limit::RequestBodyLimitLayer::new(
+                    crate::attachments::MAX_BLOB,
+                ))
+                .layer(TimeoutLayer::with_status_code(
+                    StatusCode::REQUEST_TIMEOUT,
+                    cfg.attachment_timeout,
+                )),
+        )
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit));
 
     for (name, value) in security_headers() {

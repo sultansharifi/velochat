@@ -1800,3 +1800,187 @@ async fn s07_profile_keys_end_to_end() {
     );
     db.drop_db().await;
 }
+
+async fn raw(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Vec<u8>,
+) -> (StatusCode, Vec<u8>) {
+    let mut b = Request::builder().method(method).uri(uri);
+    if let Some(t) = token {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    let mut req = b
+        .header("content-type", "application/octet-stream")
+        .body(Body::from(body))
+        .expect("req");
+    req.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([10, 1, 1, 2], 5000))));
+    let res = app.clone().oneshot(req).await.expect("call");
+    let status = res.status();
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    (status, bytes.to_vec())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s08_encrypted_attachment_end_to_end() {
+    use velochat_attachment as att;
+
+    let db = TestDb::new().await;
+    let blobs = tempfile::tempdir().expect("dir");
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        keys_db_role: Some("keys_svc".into()),
+        delivery_db_role: Some("delivery_svc".into()),
+        attachment_dir: Some(blobs.path().to_path_buf()),
+        ..Config::default()
+    };
+    let app = router(AppState::new(cfg).expect("state"));
+    let mut alice = user(&db, "alice").await;
+    let mut bob = user(&db, "bob").await;
+
+    // A 1 MiB "photo": far above the 64 KiB limit of every other route.
+    let photo: Vec<u8> = b"PHOTO-PLAINTEXT-"
+        .iter()
+        .copied()
+        .cycle()
+        .take(1 << 20)
+        .collect();
+    let (blob, secrets) = att::encrypt(&photo).expect("encrypt");
+    let (st, up) = raw(
+        &app,
+        "POST",
+        "/v1/attachments",
+        Some(&alice.token),
+        blob.clone(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let up: Value = serde_json::from_slice(&up).expect("json");
+    let id = up["id"].as_str().expect("id").to_owned();
+    assert_eq!(up["ttl_secs"], 30 * 24 * 3600);
+
+    // The server holds one file, named by the random id, with the exact
+    // ciphertext: no plaintext, no account, nothing else.
+    let files: Vec<_> = std::fs::read_dir(blobs.path())
+        .expect("ls")
+        .map(|e| e.expect("e").file_name().into_string().expect("name"))
+        .collect();
+    assert_eq!(files, std::slice::from_ref(&id));
+    let stored = std::fs::read(blobs.path().join(&id)).expect("read");
+    assert_eq!(stored, blob);
+    assert!(!stored.windows(16).any(|w| w == b"PHOTO-PLAINTEXT-"));
+    for who in [alice.account, bob.account] {
+        assert!(!stored.windows(16).any(|w| w == who.as_bytes()));
+        assert!(!files[0].contains(&who.simple().to_string()));
+    }
+
+    // The pointer (id, key, digest, size) travels inside a Signal message.
+    let upload = make_prekeys(&mut bob, 1, 1).await;
+    let (st, _) = call(&app, "PUT", "/v1/keys", Some(&bob.token), Some(upload)).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, b) = call(
+        &app,
+        "GET",
+        &format!("/v1/keys/bundles/{}", bob.account),
+        Some(&alice.token),
+        None,
+    )
+    .await;
+    let mut r = OsRng.unwrap_err();
+    initiate_session(
+        &bob.addr,
+        &alice.addr,
+        &mut alice.store.session_store,
+        &mut alice.store.identity_store,
+        &bundle_from(&b["devices"][0], 1),
+        SystemTime::now(),
+        &mut r,
+    )
+    .await
+    .expect("session");
+    let pointer = json!({
+        "id": id,
+        "key": B64.encode(secrets.key),
+        "digest": B64.encode(secrets.digest),
+        "size": secrets.size,
+    })
+    .to_string();
+    let wire = send(&mut alice, &bob.addr, &pointer).await;
+    let got: Value = serde_json::from_str(
+        &receive(&mut bob, &alice.addr, wire.serialize())
+            .await
+            .expect("dec"),
+    )
+    .expect("pointer");
+    let arr = |v: &Value| -> [u8; 32] {
+        B64.decode(v.as_str().expect("s"))
+            .expect("b64")
+            .try_into()
+            .expect("32")
+    };
+    let bob_secrets = att::Secrets {
+        key: arr(&got["key"]),
+        digest: arr(&got["digest"]),
+        size: got["size"].as_u64().expect("size"),
+    };
+
+    // Bob downloads without any account and decrypts.
+    let (st, dl) = raw(
+        &app,
+        "GET",
+        &format!("/v1/attachments/{}", got["id"].as_str().expect("id")),
+        None,
+        vec![],
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(att::decrypt(&dl, &bob_secrets).expect("decrypt"), photo);
+
+    // A server that serves another blob under that id is caught.
+    let (other, _) = att::encrypt(b"something else").expect("enc");
+    std::fs::write(blobs.path().join(&id), &other).expect("swap");
+    let (_, dl) = raw(&app, "GET", &format!("/v1/attachments/{id}"), None, vec![]).await;
+    assert_eq!(att::decrypt(&dl, &bob_secrets), Err(att::Error::Digest));
+
+    // Upload rules.
+    let (st, _) = raw(&app, "POST", "/v1/attachments", None, blob.clone()).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = raw(&app, "POST", "/v1/attachments", Some("bogus"), blob.clone()).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = raw(
+        &app,
+        "POST",
+        "/v1/attachments",
+        Some(&alice.token),
+        vec![1; 1000],
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "not a padded attachment size");
+    let (st, _) = raw(
+        &app,
+        "POST",
+        "/v1/attachments",
+        Some(&alice.token),
+        vec![0; att::MAX_BLOB + 1],
+    )
+    .await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+    // Rejected uploads leave nothing behind.
+    assert_eq!(std::fs::read_dir(blobs.path()).expect("ls").count(), 1);
+    // Unknown ids look the same as expired or deleted ones.
+    let (st, _) = raw(
+        &app,
+        "GET",
+        &format!("/v1/attachments/{}", "a".repeat(32)),
+        None,
+        vec![],
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    db.drop_db().await;
+}
