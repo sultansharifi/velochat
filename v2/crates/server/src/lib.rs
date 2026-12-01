@@ -14,6 +14,8 @@ pub mod attachments;
 pub mod backups;
 pub mod call_rooms;
 pub mod calls;
+pub mod channels;
+pub mod channels_api;
 pub mod client_ip;
 pub mod config;
 pub mod delivery;

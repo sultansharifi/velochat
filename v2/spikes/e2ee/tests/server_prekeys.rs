@@ -3125,3 +3125,205 @@ async fn s15_call_join_needs_the_call_secret_and_reveals_no_one() {
     }
     db.drop_db().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s16_channels_are_public_labelled_and_moderated() {
+    let db = TestDb::new().await;
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        channels_db_role: Some("channels_svc".into()),
+        ..Config::default()
+    };
+    let app = router(AppState::new(cfg).expect("state"));
+    let alice = user(&db, "alice").await;
+    let bob = user(&db, "bob").await;
+    let mona = user(&db, "mona").await;
+    let mut c = PgConnection::connect(&db.url).await.expect("connect");
+    sqlx::query("insert into channels.moderators (account_id) values ($1)")
+        .bind(mona.account)
+        .execute(&mut c)
+        .await
+        .expect("moderator");
+
+    // Create, refuse a taken or malformed handle.
+    let new = json!({"handle": "alice_news", "title": "Alice News", "about": "daily"});
+    let (st, _) = call(&app, "POST", "/v1/channels", None, Some(new.clone())).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, ch) = call(
+        &app,
+        "POST",
+        "/v1/channels",
+        Some(&alice.token),
+        Some(new.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(ch["e2ee"], false);
+    let (st, err) = call(&app, "POST", "/v1/channels", Some(&bob.token), Some(new)).await;
+    assert_eq!(
+        (st, err["error"].clone()),
+        (StatusCode::CONFLICT, json!("handle_taken"))
+    );
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/channels",
+        Some(&bob.token),
+        Some(json!({"handle": "Bad Handle", "title": "x"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Alice publishes; Bob reads but cannot publish.
+    let (st, p1) = call(
+        &app,
+        "POST",
+        "/v1/channels/alice_news/posts",
+        Some(&alice.token),
+        Some(json!({"body": "hello readers"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/channels/alice_news/posts",
+        Some(&bob.token),
+        Some(json!({"body": "not mine"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, info) = call(
+        &app,
+        "GET",
+        "/v1/channels/alice_news",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        (info["title"].clone(), info["e2ee"].clone()),
+        (json!("Alice News"), json!(false))
+    );
+    let (st, feed) = call(
+        &app,
+        "GET",
+        "/v1/channels/alice_news/posts",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(feed["e2ee"], false);
+    assert_eq!(feed["posts"][0]["body"], "hello readers");
+    assert_eq!(feed["posts"][0]["e2ee"], false);
+    // Posts name no author.
+    assert!(!feed.to_string().contains(&alice.account.to_string()));
+    let (st, _) = call(
+        &app,
+        "GET",
+        "/v1/channels/nobody_here/posts",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Bob reports; only moderators see the queue, and without reporters.
+    let post = p1["id"].as_str().expect("post id").to_owned();
+    let (st, _) = call(
+        &app,
+        "POST",
+        &format!("/v1/channel-posts/{post}/report"),
+        Some(&bob.token),
+        Some(json!({"reason": "spam"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(
+        &app,
+        "POST",
+        &format!("/v1/channel-posts/{post}/report"),
+        Some(&bob.token),
+        Some(json!({"reason": "because I said so"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, "GET", "/v1/moderation/queue", Some(&bob.token), None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, q) = call(&app, "GET", "/v1/moderation/queue", Some(&mona.token), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(q["items"][0]["post_id"], json!(post));
+    assert_eq!(q["items"][0]["reports"], 1);
+    assert!(
+        !q.to_string().contains(&bob.account.to_string()),
+        "queue names the reporter"
+    );
+
+    // Bob cannot moderate; Mona removes the post and it disappears.
+    let remove = json!({"action": "remove", "reason": "spam"});
+    let path = format!("/v1/moderation/posts/{post}");
+    let (st, _) = call(&app, "POST", &path, Some(&bob.token), Some(remove.clone())).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(
+        &app,
+        "POST",
+        &path,
+        Some(&mona.token),
+        Some(json!({"action": "remove"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(&app, "POST", &path, Some(&mona.token), Some(remove)).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, feed) = call(
+        &app,
+        "GET",
+        "/v1/channels/alice_news/posts",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(feed["posts"], json!([]));
+    let (_, q) = call(&app, "GET", "/v1/moderation/queue", Some(&mona.token), None).await;
+    assert_eq!(q["items"], json!([]));
+
+    // Suspension hides the whole channel.
+    let (_, p2) = call(
+        &app,
+        "POST",
+        "/v1/channels/alice_news/posts",
+        Some(&alice.token),
+        Some(json!({"body": "second"})),
+    )
+    .await;
+    let p2 = p2["id"].as_str().expect("id").to_owned();
+    let (st, _) = call(
+        &app,
+        "POST",
+        &format!("/v1/moderation/posts/{p2}"),
+        Some(&mona.token),
+        Some(json!({"action": "suspend", "reason": "illegal"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(
+        &app,
+        "GET",
+        "/v1/channels/alice_news",
+        Some(&bob.token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Alice's data export lists her channel; Bob's shows his one report.
+    let (_, ea) = call(&app, "GET", "/v1/account/export", Some(&alice.token), None).await;
+    assert_eq!(ea["channels"]["administered"][0]["handle"], "alice_news");
+    let (_, eb) = call(&app, "GET", "/v1/account/export", Some(&bob.token), None).await;
+    assert_eq!(eb["channels"]["reports_made"], 1);
+    db.drop_db().await;
+}
