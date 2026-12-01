@@ -290,6 +290,14 @@ const users = {
     return unwrap(await supabase.rpc('add_group_member', { conv: conversationId, target: email }));
   },
 
+  async removeGroupMember(conversationId, email) {
+    return unwrap(await supabase.rpc('remove_group_member', { conv: conversationId, target: email }));
+  },
+
+  async leaveGroup(conversationId) {
+    return unwrap(await supabase.rpc('leave_group', { conv: conversationId }));
+  },
+
   async findByEmail(email) {
     const rows = unwrap(await supabase.rpc('find_profile_by_email', { target: email }));
     return rows?.[0] || null;

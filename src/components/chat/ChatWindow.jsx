@@ -7,6 +7,7 @@ import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 import MediaPreview from './MediaPreview';
 import AddMemberDialog from './AddMemberDialog';
+import GroupMembersDialog from './GroupMembersDialog';
 import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
@@ -39,6 +40,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     : setActiveCall(type));
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
   const bottomRef = useRef(null);
   const pullY = useMotionValue(0);
 
@@ -254,6 +256,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         onVoiceCall={() => startCall('voice')}
         onVideoCall={() => startCall('video')}
         onAddMember={() => setShowAddMember(true)}
+        onShowMembers={() => setShowMembers(true)}
       />
 
       <motion.div
@@ -339,6 +342,22 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
           onClose={() => setShowAddMember(false)}
           conversation={conversation}
           onAdded={loadMessages}
+        />
+      )}
+
+      {showMembers && (
+        <GroupMembersDialog
+          open={showMembers}
+          onClose={() => setShowMembers(false)}
+          conversation={conversation}
+          currentUserEmail={currentUser?.email}
+          onChanged={loadMessages}
+          onLeft={() => {
+            // A member who left can no longer read the group, so the server
+            // sends them no update; ask the chat list to reload instead.
+            window.dispatchEvent(new Event('velochat:conversations-changed'));
+            onBack?.();
+          }}
         />
       )}
 

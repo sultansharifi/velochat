@@ -136,6 +136,12 @@ export default function ChatApp() {
     setConversations(convs);
   };
 
+  useEffect(() => {
+    const reload = () => { handleRefresh(); };
+    window.addEventListener('velochat:conversations-changed', reload);
+    return () => window.removeEventListener('velochat:conversations-changed', reload);
+  });
+
   const handleSelectConversation = (id) => {
     navigate(`/chat/${id}`);
   };

@@ -1,4 +1,4 @@
-import { ArrowLeft, Phone, MoreVertical, Search, Video, UserPlus } from 'lucide-react';
+import { ArrowLeft, Phone, MoreVertical, Search, Video, UserPlus, Users } from 'lucide-react';
 import { useState } from 'react';
 import { MediaImg } from '@/lib/media';
 
@@ -19,7 +19,7 @@ function getInitials(name) {
   return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
 }
 
-export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall, onAddMember }) {
+export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall, onAddMember, onShowMembers }) {
   const isGroup = conversation?.is_group;
   const otherName = isGroup
     ? (conversation.group_name || 'Group')
@@ -52,7 +52,10 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
         {!isGroup && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-telegram-green border-2 border-card" />}
       </div>
 
-      <div className="flex-1 min-w-0">
+      <div
+        className={`flex-1 min-w-0 ${isGroup && onShowMembers ? 'cursor-pointer' : ''}`}
+        onClick={isGroup && onShowMembers ? onShowMembers : undefined}
+      >
         <h2 className="font-semibold text-sm text-foreground truncate leading-tight">{otherName}</h2>
         {isGroup
           ? <p className="text-xs text-muted-foreground">{memberCount} members</p>
@@ -79,17 +82,28 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
           >
             <MoreVertical className="w-5 h-5 text-muted-foreground" />
           </button>
-          {menuOpen && isAdmin && onAddMember && (
+          {menuOpen && isGroup && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
               <div className="absolute right-0 top-full mt-1 z-50 min-w-40 rounded-lg border border-border bg-card shadow-lg py-1">
-                <button
-                  onClick={() => { setMenuOpen(false); onAddMember(); }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-secondary"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  Add member
-                </button>
+                {onShowMembers && (
+                  <button
+                    onClick={() => { setMenuOpen(false); onShowMembers(); }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-secondary"
+                  >
+                    <Users className="w-4 h-4" />
+                    Members
+                  </button>
+                )}
+                {isAdmin && onAddMember && (
+                  <button
+                    onClick={() => { setMenuOpen(false); onAddMember(); }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-secondary"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Add member
+                  </button>
+                )}
               </div>
             </>
           )}

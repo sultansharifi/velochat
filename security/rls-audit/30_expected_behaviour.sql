@@ -148,6 +148,61 @@ set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","e
 select 'OK P10 carol sees group=' || count(*) from public.conversations where id = '11111111-1111-1111-1111-111111111111';
 rollback;
 
+\echo '--- P11 admin removes a member; others cannot; anyone can leave; admin role passes on'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+do $$ begin
+  begin
+    perform public.remove_group_member('11111111-1111-1111-1111-111111111111', 'mallory@example.test');
+    raise notice 'FAIL P11 non-admin removed a member';
+  exception when insufficient_privilege then raise notice 'OK P11 non-admin refused';
+  end;
+  begin
+    perform public.leave_group('22222222-2222-2222-2222-222222222222');
+    raise notice 'FAIL P11 left a 1:1 chat';
+  exception when insufficient_privilege then raise notice 'OK P11 cannot leave a 1:1 chat';
+  end;
+end $$;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","email":"carol@example.test"}';
+do $$ begin
+  begin
+    perform public.leave_group('11111111-1111-1111-1111-111111111111');
+    raise notice 'FAIL P11 non-member left';
+  exception when insufficient_privilege then raise notice 'OK P11 non-member refused';
+  end;
+end $$;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+do $$ begin
+  begin
+    perform public.remove_group_member('11111111-1111-1111-1111-111111111111', 'carol@example.test');
+    raise notice 'FAIL P11 removed a non-member';
+  exception when no_data_found then raise notice 'OK P11 non-member removal refused';
+  end;
+  begin
+    perform public.remove_group_member('11111111-1111-1111-1111-111111111111', 'alice@example.test');
+    raise notice 'FAIL P11 admin removed self';
+  exception when invalid_parameter_value then raise notice 'OK P11 admin self-removal refused';
+  end;
+end $$;
+select public.remove_group_member('11111111-1111-1111-1111-111111111111', ' Mallory@Example.test ');
+select 'OK P11 after remove members=' || array_to_string(participant_emails, ',') || ' names=' || array_to_string(participant_names, ',')
+  from public.conversations where id = '11111111-1111-1111-1111-111111111111';
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
+select 'OK P11 removed member sees group=' || count(*) from public.conversations where id = '11111111-1111-1111-1111-111111111111';
+select 'OK P11 removed member sees messages=' || count(*) from public.messages where conversation_id = '11111111-1111-1111-1111-111111111111';
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+select public.leave_group('11111111-1111-1111-1111-111111111111');
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+select 'OK P11 after admin left members=' || array_to_string(participant_emails, ',') || ' admin=' || group_admin_email
+  from public.conversations where id = '11111111-1111-1111-1111-111111111111';
+select 'OK P11 notices=' || string_agg(content, ' | ' order by created_date) from public.messages
+  where conversation_id = '11111111-1111-1111-1111-111111111111' and (content like '%removed%' or content like '%left');
+select public.leave_group('11111111-1111-1111-1111-111111111111');
+reset role;
+select 'OK P11 empty group deleted=' || (count(*) = 0) from public.conversations where id = '11111111-1111-1111-1111-111111111111';
+rollback;
+
 \echo '--- P08 contact can read a chat partner''s upload; owner reads own'
 begin;
 reset role;
