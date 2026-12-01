@@ -28,7 +28,7 @@ replaces it. Items marked fixed were handled in PR #63 before that clarification
 |---|---|---|---|
 | ~~No client networking layer or core facade~~ | `crates/client-net`, `crates/client-core` | Done for 1:1 text (#64, #65) | Groups, attachments, receipts next |
 | Flutter app is a first slice: 1:1 text only, Android + Linux | `v2/app` | Blocks release | Roadmap step 3 continues (iOS, macOS, Windows, web) |
-| Server accepts prekeys without checking their signatures (clients do check, so a bad key only breaks session setup) | `PUT /v1/keys` | Hardening | Verify signed and Kyber prekey signatures against the device identity key on upload |
+| ~~Server accepts prekeys without checking their signatures~~ | `PUT /v1/keys` | Done: every key must parse and every signed/Kyber prekey must be signed by the device identity key (#70) | Clients still verify bundles themselves |
 | Passkeys work only on Android in the app; Linux/desktop has no platform passkey API wired | `v2/app/lib/src/passkey.dart` | Platform gap | See `docs/PLATFORM_SECURITY.md` |
 | Android passkeys need `assetlinks.json` on the server domain and a stable signing key, so a test APK can sign in only once the test server and domain exist | deploy | Blocks first device test | With the first test server |
 | No push: a closed app receives nothing until opened | app | Feature gap | Push wake-ups (server has `/v1/push`) |
