@@ -36,3 +36,19 @@ critical bug fixes only. Each line becomes one or more small PRs; a slice is
 At the end of each iteration the thread reports: completed, partial, missing,
 changed files, tests passed/failed/not run, security implications, blockers,
 next tasks; and the parity matrix is updated.
+
+## V2 completion estimate (2026-12-01)
+
+Roughly **25–30 %** of the work needed to replace V1, ±10 %. Nothing in V2 is
+usable by end users yet because no client app exists.
+
+| Layer | Weight | Done | Basis |
+|---|---|---|---|
+| Server + database | 25 % | ~80 % | Merged PRs #9–#54, CI suites |
+| On-device security libraries (client-store, attachment, call-keys) | 15 % | ~70 % | Merged crates and tests; keystore bindings missing |
+| Client networking + core facade | 15 % | 0 % | Not started before this audit |
+| Flutter app (all screens) | 35 % | 0 % | Not started |
+| Testing, independent review, migration, decommission | 10 % | ~10 % | OTF Security Lab application submitted |
+
+Cross-check: of 115 feature rows in the parity matrix (phases A–L), the V2
+column has server-side code for 40 (codes 1–4) and none has a user interface.
