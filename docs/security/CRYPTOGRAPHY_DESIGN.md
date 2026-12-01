@@ -50,6 +50,13 @@ WebRTC DTLS-SRTP hop-by-hop **plus** frame-level E2EE (LiveKit E2EE / insertable
 ### 3.5 Encrypted backups
 Client exports local DB → encrypted with a key derived (HKDF) from a 256-bit **recovery key** → uploaded as opaque blob. No PIN-only backup (see SECURITY_ARCHITECTURE §3). Recovery key never leaves the device except as the user's printed/QR copy.
 
+Implemented in `v2/crates/client-store/src/backup.rs` (2026-12-01):
+- Recovery key: 32 random bytes, shown as 52 Crockford base32 characters in groups of 4 (case-insensitive; O read as 0, I/L as 1).
+- Two keys by HKDF-SHA256 (no salt) with distinct labels: a SQLCipher page key for the inner database and an AES-256-GCM seal key.
+- File: `"VCBK" | 0x01 | nonce(12) | AES-256-GCM(inner)`, the 5-byte header as associated data, random nonce per export. Maximum 64 MiB.
+- Contents: identity key pair, contacts' identity keys, verified marks, non-disappearing history. Never: Double Ratchet sessions, prekeys, MLS state (restoring them would reuse keys), disappearing messages.
+- Restore creates a new store with a new registration id; the device then registers fresh prekeys and starts new sessions.
+
 ### 3.6 Local storage
 SQLCipher (AES-256) local database; DB key generated randomly and wrapped by the platform keystore (Android Keystore/StrongBox when present, iOS Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, Secure Enclave for wrapping where supported, DPAPI, macOS Keychain).
 

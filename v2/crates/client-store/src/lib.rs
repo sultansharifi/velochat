@@ -29,8 +29,10 @@ use std::rc::Rc;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+mod backup;
 mod history;
 mod safety;
+pub use backup::{RecoveryKey, MAX_BACKUP};
 pub use history::{Cursor, StoredMessage, MAX_BODY};
 pub use safety::{compare_scanned, safety_number, SafetyNumber, Verification};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -87,6 +89,16 @@ pub enum StoreError {
     NotCurrentIdentity,
     #[error("safety number: {0}")]
     Fingerprint(String),
+    #[error("a store already exists at that path")]
+    AlreadyExists,
+    #[error("not a recovery key")]
+    BadRecoveryKey,
+    #[error("wrong recovery key or damaged backup")]
+    BackupWrongKeyOrCorrupt,
+    #[error("backup is larger than {} bytes", backup::MAX_BACKUP)]
+    BackupTooLarge,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
     #[error("unsupported store version {0}")]
     Version(i32),
     #[error(transparent)]
