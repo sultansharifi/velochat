@@ -203,6 +203,52 @@ jobs:
           cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
           cargo deny --locked check
 
+  client-core:
+    # The client core end to end: two or three cores register with a software
+    # passkey and exchange sealed-sender messages through the real server
+    # binary and PostgreSQL.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: v2/crates/client-core
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Toolchain and protoc
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler postgresql-client
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Format
+        run: cargo fmt --check
+      - name: Build the server binary (main v2 workspace)
+        working-directory: v2
+        run: cargo build --locked -p velochat-server --bin velochat-server
+      - name: Unit tests
+        run: cargo test --locked
+      - name: End to end against the real server
+        env:
+          VELOCHAT_TEST_DATABASE_URL: postgresql://postgres:ci-only-throwaway@localhost:5432/postgres
+          VELOCHAT_SERVER_BIN: ${{ github.workspace }}/v2/target/debug/velochat-server
+        run: cargo test --locked -- --ignored
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: cargo-deny
+        run: |
+          cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
+          cargo deny --locked check
+
   fuzz:
     # Short coverage-guided runs on every change (Phase 5). Longer runs:
     # cargo +nightly fuzz run <target> -- -max_total_time=3600
