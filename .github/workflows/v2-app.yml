@@ -1,0 +1,134 @@
+name: v2 app (Flutter + Rust core)
+
+# Builds and tests the V2 Flutter app. Produces a test APK as a workflow
+# artifact (debug-signed, not a store release, no server baked in unless a
+# later step adds one). Nothing is deployed from here.
+on:
+  push:
+    branches: [main]
+    paths: ["v2/app/**", "v2/crates/client-*/**", ".github/workflows/v2-app.yml"]
+  pull_request:
+    paths: ["v2/app/**", "v2/crates/client-*/**", ".github/workflows/v2-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  FLUTTER_VERSION: 3.50.0
+  FLUTTER_SHA256: 6ea2d806fd57269ae783e6788e2a81fc26eaad782f1e0d0ff38623bb765ff9f5
+
+jobs:
+  linux:
+    # Bridge API end to end against the real server, then the Flutter app on
+    # Linux under Xvfb (the Rust core is loaded through the bridge).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: v2/app
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: System packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q protobuf-compiler postgresql-client \
+            clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev \
+            xvfb gnome-keyring dbus-x11
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Flutter (pinned, checksum verified)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o flutter.tar.xz \
+            "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "${FLUTTER_SHA256}  flutter.tar.xz" | sha256sum -c -
+          tar xf flutter.tar.xz && rm flutter.tar.xz
+          echo "${{ runner.temp }}/flutter/bin" >> "$GITHUB_PATH"
+      - name: Bridge crate format and lint
+        working-directory: v2/app/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Build the server binary (main v2 workspace)
+        working-directory: v2
+        run: cargo build --locked -p velochat-server --bin velochat-server
+      - name: Bridge API end to end against the real server
+        working-directory: v2/app/rust
+        env:
+          VELOCHAT_TEST_DATABASE_URL: postgresql://postgres:ci-only-throwaway@localhost:5432/postgres
+          VELOCHAT_SERVER_BIN: ${{ github.workspace }}/v2/target/debug/velochat-server
+        run: cargo test --locked -- --include-ignored
+      - name: Dart analyze and unit tests
+        run: |
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test
+      - name: Linux integration tests (Xvfb, keyring)
+        run: |
+          dbus-run-session -- bash -c '
+            echo ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            xvfb-run -a flutter test integration_test -d linux'
+
+  android:
+    # Test APK for arm64 phones. Debug-signed: anyone can build the same APK,
+    # so it must never be offered as an official release.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: v2/app
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Toolchains
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - name: Flutter (pinned, checksum verified)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o flutter.tar.xz \
+            "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "${FLUTTER_SHA256}  flutter.tar.xz" | sha256sum -c -
+          tar xf flutter.tar.xz && rm flutter.tar.xz
+          echo "${{ runner.temp }}/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build APK
+        run: |
+          flutter config --no-analytics
+          flutter pub get --enforce-lockfile
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          flutter build apk --release --target-platform android-arm64
+      - name: Checksum
+        run: |
+          cd build/app/outputs/flutter-apk
+          mv app-release.apk velochat-v2-test-arm64.apk
+          sha256sum velochat-v2-test-arm64.apk | tee velochat-v2-test-arm64.apk.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: velochat-v2-test-apk
+          path: |
+            v2/app/build/app/outputs/flutter-apk/velochat-v2-test-arm64.apk
+            v2/app/build/app/outputs/flutter-apk/velochat-v2-test-arm64.apk.sha256
+          retention-days: 14

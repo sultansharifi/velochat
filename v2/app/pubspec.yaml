@@ -1,0 +1,28 @@
+name: velochat
+description: "A new Flutter project."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_rust_bridge: 2.13.0
+  flutter_secure_storage: 11.2.0
+  local_auth: 3.0.2
+  material_ui: ^1.1.0
+  path_provider: 2.1.6
+  rust_lib_velochat:
+    path: rust_builder
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

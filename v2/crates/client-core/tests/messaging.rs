@@ -263,3 +263,62 @@ async fn c03_second_device_restart_and_blocking() {
         Err(Error::Net(velochat_client_net::Error::SignedOut))
     ));
 }
+
+#[tokio::test]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL and VELOCHAT_SERVER_BIN"]
+async fn c04_two_step_enrolment_and_username_lookup() {
+    use velochat_client_core::{Enrolment, Passkey as _};
+    let env = Env::start().await;
+    let mut ak = SoftPasskey::new();
+    let mut alice = register(&env, "alice_c04", &mut ak).await;
+
+    // What the app does: get options, run the platform prompt, finish.
+    let dir = tempfile::tempdir().expect("tmp");
+    let mut bk = SoftPasskey::new();
+    let (pending, options) = Enrolment::begin(&env.config(), "bob_c04", true)
+        .await
+        .expect("begin");
+    let cred = bk.create(&options).expect("passkey");
+    let bob = pending
+        .finish(
+            &dir.path().join("v.db"),
+            &StoreKey::from_bytes([2; 32]),
+            cred,
+        )
+        .await
+        .expect("finish");
+    // A wrong passkey answer for a second sign-in fails and leaves no store.
+    let (pending, _) = Enrolment::begin(&env.config(), "bob_c04", false)
+        .await
+        .expect("login begin");
+    let db2 = dir.path().join("second.db");
+    let bad = pending
+        .finish(&db2, &StoreKey::from_bytes([3; 32]), serde_json::json!({}))
+        .await;
+    assert!(bad.is_err());
+    assert!(!db2.exists());
+
+    let found = alice.core.find_user("Bob_C04").await.expect("lookup");
+    assert_eq!(found, Some(bob.account()));
+    assert_eq!(
+        alice
+            .core
+            .contact_name(bob.account())
+            .expect("name")
+            .as_deref(),
+        Some("bob_c04")
+    );
+    assert_eq!(
+        alice.core.find_user("nobody_c04").await.expect("miss"),
+        None
+    );
+    assert!(matches!(
+        alice.core.find_user("x").await,
+        Err(Error::Net(_))
+    ));
+    alice
+        .core
+        .send_text(bob.account(), "found you", None)
+        .await
+        .expect("send");
+}

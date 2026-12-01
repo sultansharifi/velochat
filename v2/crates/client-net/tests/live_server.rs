@@ -383,3 +383,38 @@ async fn n04_encrypted_attachment_round_trip() {
     ));
     db.drop_db().await;
 }
+
+#[tokio::test]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn n05_username_lookup() {
+    let db = TestDb::new().await;
+    let tmp = tempfile::tempdir().expect("tmp");
+    let base = serve(&db, tmp.path()).await;
+    let alice = device(&db, &base, None).await;
+    let bob = device(&db, &base, None).await;
+    let name = format!("u{}", &bob.account.simple().to_string()[..12]);
+
+    // Any case is accepted; the answer is only the account id.
+    let found = alice
+        .client
+        .lookup_username(&name.to_ascii_uppercase())
+        .await
+        .expect("lookup");
+    assert_eq!(found, Some(bob.account));
+    assert_eq!(
+        alice
+            .client
+            .lookup_username("nobody_here")
+            .await
+            .expect("miss"),
+        None
+    );
+    // Malformed names never leave the device.
+    for bad in ["abc", "1abcde", "ab cde", "../etc"] {
+        assert!(matches!(
+            alice.client.lookup_username(bad).await,
+            Err(Error::Invalid(_))
+        ));
+    }
+    db.drop_db().await;
+}

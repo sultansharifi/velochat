@@ -26,12 +26,16 @@ replaces it. Items marked fixed were handled in PR #63 before that clarification
 
 | Item | Where | Severity | Action |
 |---|---|---|---|
-| No client networking layer or core facade | – | Blocks every user-facing feature | Roadmap steps 1–2 |
-| No Flutter app or bridge | – | Blocks release | Roadmap step 3 |
+| ~~No client networking layer or core facade~~ | `crates/client-net`, `crates/client-core` | Done for 1:1 text (#64, #65) | Groups, attachments, receipts next |
+| Flutter app is a first slice: 1:1 text only, Android + Linux | `v2/app` | Blocks release | Roadmap step 3 continues (iOS, macOS, Windows, web) |
+| Server accepts prekeys without checking their signatures (clients do check, so a bad key only breaks session setup) | `PUT /v1/keys` | Hardening | Verify signed and Kyber prekey signatures against the device identity key on upload |
+| Passkeys work only on Android in the app; Linux/desktop has no platform passkey API wired | `v2/app/lib/src/passkey.dart` | Platform gap | See `docs/PLATFORM_SECURITY.md` |
+| Android passkeys need `assetlinks.json` on the server domain and a stable signing key, so a test APK can sign in only once the test server and domain exist | deploy | Blocks first device test | With the first test server |
+| No push: a closed app receives nothing until opened | app | Feature gap | Push wake-ups (server has `/v1/push`) |
 | OpenMLS on `0.10.0-rc.1` | `docs/security/OPENMLS_UPGRADE.md` | Release blocker | Track upstream; `upstream-watch.yml` |
 | Attachments limited to 25 MiB, single-shot | `crates/attachment` | Feature gap | Chunked design + review |
 | Per-account upload quota missing | server attachments | Abuse risk | Before public release |
-| Platform keystore bindings missing | client-store expects a 32-byte key | Release blocker | With Flutter plugins |
+| Store key kept via `flutter_secure_storage` (Android Keystore, libsecret); not yet hardware-bound or tied to the screen lock | `v2/app/lib/src/keystore.dart` | Hardening | Bind to StrongBox/Keychain access control |
 | Crash consistency of crypto state + SQLCipher not reviewed | client-store | Release blocker | Review item in release checklist |
 | SFU packet capture on a real host not done | calls | Verification gap | Before calls release |
 | Moderator grants only via operator SQL | channels | Ops debt | Admin tooling later |
