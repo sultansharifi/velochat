@@ -1,4 +1,4 @@
-import { ArrowLeft, Phone, MoreVertical, Search, Video, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, Phone, MoreVertical, Video, UserPlus, Users } from 'lucide-react';
 import { useState } from 'react';
 import { MediaImg } from '@/lib/media';
 
@@ -49,7 +49,6 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
             {getInitials(otherName)}
           </div>
         )}
-        {!isGroup && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-telegram-green border-2 border-card" />}
       </div>
 
       <div
@@ -57,22 +56,22 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
         onClick={isGroup && onShowMembers ? onShowMembers : undefined}
       >
         <h2 className="font-semibold text-sm text-foreground truncate leading-tight">{otherName}</h2>
-        {isGroup
-          ? <p className="text-xs text-muted-foreground">{memberCount} members</p>
-          : <p className="text-xs text-telegram-green font-medium">online</p>
-        }
+        {/* No presence yet: v1 never had real online status, so show none. */}
+        {isGroup && <p className="text-xs text-muted-foreground">{memberCount} members</p>}
       </div>
 
       <div className="flex items-center">
-        <button aria-label="Search in conversation" className="p-2 rounded-full hover:bg-secondary transition-colors">
-          <Search className="w-5 h-5 text-muted-foreground" />
-        </button>
-        <button onClick={onVoiceCall} aria-label="Voice call" className="p-2 rounded-full hover:bg-secondary transition-colors">
-          <Phone className="w-5 h-5 text-muted-foreground" />
-        </button>
-        <button onClick={onVideoCall} aria-label="Video call" className="p-2 rounded-full hover:bg-secondary transition-colors">
-          <Video className="w-5 h-5 text-muted-foreground" />
-        </button>
+        {/* v1 calls are one-to-one; in a group they would ring a single member. */}
+        {!isGroup && (
+          <>
+            <button onClick={onVoiceCall} aria-label="Voice call" className="p-2 rounded-full hover:bg-secondary transition-colors">
+              <Phone className="w-5 h-5 text-muted-foreground" />
+            </button>
+            <button onClick={onVideoCall} aria-label="Video call" className="p-2 rounded-full hover:bg-secondary transition-colors">
+              <Video className="w-5 h-5 text-muted-foreground" />
+            </button>
+          </>
+        )}
         <div className="relative">
           <button
             aria-label="More options"

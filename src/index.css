@@ -40,10 +40,10 @@
     --sidebar-accent-foreground: 199 89% 35%;
     --sidebar-border: 210 17% 90%;
     --sidebar-ring: 199 89% 55%;
-    --telegram-blue: 199 89% 55%;
-    --telegram-dark: 210 18% 20%;
-    --telegram-light: 210 17% 97%;
-    --telegram-green: 152 69% 46%;
+    --brand-blue: 199 89% 55%;
+    --brand-dark: 210 18% 20%;
+    --brand-light: 210 17% 97%;
+    --brand-green: 152 69% 46%;
     --message-out: 199 89% 94%;
     --message-in: 0 0% 100%;
   }
@@ -81,10 +81,10 @@
     --sidebar-accent-foreground: 199 89% 70%;
     --sidebar-border: 210 18% 22%;
     --sidebar-ring: 199 89% 55%;
-    --telegram-blue: 199 89% 55%;
-    --telegram-dark: 210 18% 10%;
-    --telegram-light: 210 18% 18%;
-    --telegram-green: 152 69% 46%;
+    --brand-blue: 199 89% 55%;
+    --brand-dark: 210 18% 10%;
+    --brand-light: 210 18% 18%;
+    --brand-green: 152 69% 46%;
     --message-out: 199 40% 22%;
     --message-in: 210 18% 20%;
   }

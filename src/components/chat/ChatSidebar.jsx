@@ -34,7 +34,7 @@ export default function ChatSidebar({ conversations, activeId, onSelect, current
       {/* Header */}
       <div className="px-4 py-3 flex items-center justify-between border-b border-border flex-shrink-0"
         style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
-        <h1 className="text-lg font-semibold text-foreground">Telegram</h1>
+        <h1 className="text-lg font-semibold text-foreground">Velochat</h1>
         <div className="relative">
           <button
             onClick={() => setShowNewMenu(v => !v)}
