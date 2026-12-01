@@ -295,3 +295,13 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `deploy/livekit.yaml` loaded by the same LiveKit image with no network at all (proves no third-party STUN lookup at start) | checked locally by hand |
 | Full server suite (with `--include-ignored`), clippy `-D warnings`, fmt | pass |
 | Not covered | frame-level E2EE (next step, SR-C08); a packet capture on the SFU during a real call; kicking a removed member from a call already in progress (they keep the old frame key until the group's next epoch, see ADR-006) |
+
+## v2 — Phase 4 call frame keys and end-to-end frame encryption, 2026-12-01
+| Check | Result |
+|---|---|
+| `tests/calls-e2ee/run.sh`: three headless Chromium participants (fake camera and microphone) in one **real LiveKit 1.13.11** room, livekit-client 2.24.1 E2EE with `ExternalE2EEKeyProvider`. Alice publishes with the frame key from the call key schedule; Bob has the same key; Eve has a valid join token for the same room but another key. Bob decoded 206 video frames with 0 encryption errors; Eve received the same media (about 1 MB) but **decoded 0 frames** and got 12 encryption errors. Alice's track shows as encrypted to both. The test's HKDF is pinned to the Rust vectors | **pass** (runs in CI, `rust` job) |
+| `crates/call-keys` unit tests: join secret and frame key match vectors computed independently in Python; they differ from each other, from the root and between calls; offers round-trip; 31- and 33-byte roots refused; `Debug` hides the root; key-ring index wraps at 16 | **5 passed** |
+| Spike `g09_call_keys_agree_for_members_and_rotate_when_a_member_is_removed` (OpenMLS): all three members export the same root and derive the same join secret and frame key; after Carol's removal Alice and Bob derive a new frame key that differs from Carol's; Carol's stale state yields only the old key and, once she processes the commit, she cannot export at all | **1 passed** |
+| Spike `g10_one_to_one_call_root_travels_in_the_offer_only`: the callee rebuilds the caller's keys from the offer; the join secret differs from the root and the frame key; another call gets unrelated keys | **1 passed** (38 spike tests in total) |
+| Full server and workspace suites, clippy `-D warnings`, fmt, cargo-deny | pass |
+| Not covered | a packet capture on the SFU host (the browser test shows a participant without the key cannot decode; what the SFU stores is the same bytes); kicking a removed member out of a room during an ongoing call; mobile clients |

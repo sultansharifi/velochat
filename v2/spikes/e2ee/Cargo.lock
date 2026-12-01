@@ -5146,6 +5146,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "velochat-call-keys"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hkdf 0.12.4",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "velochat-e2ee-spike"
 version = "0.0.0"
 dependencies = [
@@ -5169,6 +5180,7 @@ dependencies = [
  "tower",
  "uuid",
  "velochat-attachment",
+ "velochat-call-keys",
  "velochat-server",
  "zkgroup",
 ]

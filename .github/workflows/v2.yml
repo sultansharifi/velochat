@@ -73,6 +73,10 @@ jobs:
           npm install --no-save --no-audit --no-fund --prefix tests/e2e "playwright@$PLAYWRIGHT_VERSION"
           (cd tests/e2e && npx --no-install playwright install --with-deps chromium)
           tests/e2e/run.sh
+      - name: Call E2EE end-to-end (Chromium -> real LiveKit, right key vs wrong key)
+        env:
+          LIVEKIT_SECRET: ci-only-throwaway-livekit-secret-000000
+        run: NODE_PATH="$PWD/tests/e2e/node_modules" tests/calls-e2ee/run.sh
       - name: cargo-deny (advisories, licences, bans, sources)
         run: |
           cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"

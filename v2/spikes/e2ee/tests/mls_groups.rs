@@ -325,3 +325,72 @@ fn g08_key_update_changes_epoch_for_post_compromise_security() {
     );
     let _ = alice.name;
 }
+
+impl Member {
+    /// This member's call root for the group's current epoch.
+    fn call_root(&mut self) -> velochat_call_keys::CallRoot {
+        let crypto = self.provider.crypto();
+        let group = self.group.as_ref().expect("in group");
+        let s = group
+            .export_secret(crypto, velochat_call_keys::MLS_EXPORTER_LABEL, &[], 32)
+            .expect("export");
+        velochat_call_keys::CallRoot::from_bytes(s.as_slice()).expect("32 bytes")
+    }
+}
+
+#[test]
+fn g09_call_keys_agree_for_members_and_rotate_when_a_member_is_removed() {
+    let (mut alice, mut bob, mut carol) = trio();
+    let (ra, rb, rc) = (alice.call_root(), bob.call_root(), carol.call_root());
+    // Every member derives the same room secret and frame key.
+    assert_eq!(*ra.join_secret(), *rb.join_secret());
+    assert_eq!(*ra.join_secret(), *rc.join_secret());
+    assert_eq!(*ra.frame_key(), *rb.frame_key());
+    assert_eq!(*ra.frame_key(), *rc.frame_key());
+    // What the server receives is not the frame key.
+    assert_ne!(*ra.join_secret(), *ra.frame_key());
+    let carol_old_frame = *rc.frame_key();
+
+    // Carol is removed; Bob and Alice move to the next epoch's key.
+    let commit = alice.remove("carol");
+    bob.receive(&commit).unwrap();
+    let (na, nb) = (alice.call_root(), bob.call_root());
+    assert_eq!(*na.frame_key(), *nb.frame_key());
+    assert_ne!(*na.frame_key(), carol_old_frame, "frame key did not rotate");
+    assert_eq!(
+        velochat_call_keys::key_index(alice.g().epoch().as_u64()),
+        velochat_call_keys::key_index(bob.g().epoch().as_u64())
+    );
+
+    // Carol, whether she processes her removal or not, cannot export the
+    // new epoch's secret: her stale state still yields only the old key.
+    assert_eq!(*carol.call_root().frame_key(), carol_old_frame);
+    carol.receive(&commit).unwrap();
+    let crypto = carol.provider.crypto();
+    assert!(
+        carol
+            .group
+            .as_ref()
+            .expect("group")
+            .export_secret(crypto, velochat_call_keys::MLS_EXPORTER_LABEL, &[], 32)
+            .is_err(),
+        "a removed member can still export call secrets"
+    );
+}
+
+#[test]
+fn g10_one_to_one_call_root_travels_in_the_offer_only() {
+    // 1:1: the caller makes a random root and sends it inside the
+    // libsignal-encrypted call offer; the callee rebuilds the same keys.
+    let caller = velochat_call_keys::CallRoot::random().expect("rng");
+    let offer = caller.to_offer_bytes();
+    let callee = velochat_call_keys::CallRoot::from_bytes(offer.as_ref()).expect("offer");
+    assert_eq!(*caller.frame_key(), *callee.frame_key());
+    assert_eq!(*caller.join_secret(), *callee.join_secret());
+    // The server sees only the join secret; it differs from the root and
+    // from the frame key, and another call gets unrelated keys.
+    assert_ne!(*caller.join_secret(), *offer);
+    assert_ne!(*caller.join_secret(), *caller.frame_key());
+    let other = velochat_call_keys::CallRoot::random().expect("rng");
+    assert_ne!(*other.frame_key(), *caller.frame_key());
+}
