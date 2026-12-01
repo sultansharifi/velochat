@@ -30,13 +30,15 @@ use std::rc::Rc;
 use rusqlite::{params, Connection, OptionalExtension};
 
 mod history;
+mod safety;
 pub use history::{Cursor, StoredMessage, MAX_BODY};
+pub use safety::{compare_scanned, safety_number, SafetyNumber, Verification};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 type SignalResult<T> = Result<T, SignalProtocolError>;
 
 /// Schema version written to `PRAGMA user_version`.
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 
 /// The raw 32-byte SQLCipher key. Zeroized on drop; never printed.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
@@ -81,6 +83,10 @@ pub enum StoreError {
     Poisoned,
     #[error("message body is larger than {} bytes", history::MAX_BODY)]
     TooLarge,
+    #[error("that is not the contact's current identity key")]
+    NotCurrentIdentity,
+    #[error("safety number: {0}")]
+    Fingerprint(String),
     #[error("unsupported store version {0}")]
     Version(i32),
     #[error(transparent)]
@@ -203,6 +209,10 @@ fn migrate(conn: &Connection) -> Result<(), StoreError> {
         }
         2 => {
             conn.execute_batch(history::SCHEMA_V3)?;
+            migrate(conn)
+        }
+        3 => {
+            conn.execute_batch(safety::SCHEMA_V4)?;
             Ok(())
         }
         SCHEMA_VERSION => Ok(()),

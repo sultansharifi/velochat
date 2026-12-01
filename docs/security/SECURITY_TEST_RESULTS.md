@@ -208,3 +208,9 @@ See [IP_METADATA.md](IP_METADATA.md).
 | Spike `s08_encrypted_attachment_end_to_end` (real server, PostgreSQL 16): Alice uploads a 1 MiB encrypted file (above the 64 KiB limit of every other route), sends the pointer inside a libsignal message; Bob downloads with no account and decrypts. The server directory holds one file named by the random id with exactly the ciphertext, no plaintext and neither account id. A swapped blob is caught by the digest. No token or a bogus token 401, wrong size 400, over the limit 413, rejected uploads leave nothing, unknown id 404 | **1 passed** |
 | Full server suite, clippy `-D warnings`, fmt, cargo-deny | pass |
 | Not yet covered | per-account upload quota (only the per-IP rate limit applies), resumable uploads, thumbnails |
+
+## v2 — Phase 2 safety numbers and key-swap detection, 2026-12-01
+| Check | Result |
+|---|---|
+| `v2/crates/client-store` `cargo test --locked`: sf01 both phones show the same 60 digits and each QR matches the other's, never its own or garbage. sf02 libsignal's fingerprint test vector (digits and version 2 QR encoding). sf03 **malicious-server key swap**: after first contact the server serves a bundle with another validly signed identity key for the contact; the store refuses it with `UntrustedIdentity`, also after a restart; a swap before first contact makes the two safety numbers and QR codes differ. sf04 verification persists across restart; verifying a key that is not the saved one is refused; after a key change the new key is refused until accepted, then shows "changed since verified" (also after restart) until verified again | **4 passed** (17 store tests in total) |
+| clippy `-D warnings`, cargo-deny | clean |
