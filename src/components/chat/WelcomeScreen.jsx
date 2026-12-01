@@ -11,11 +11,31 @@ export default function WelcomeScreen() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
+  const [needsConfirm, setNeedsConfirm] = useState(false);
+  const [resending, setResending] = useState(false);
+
+  const isUnconfirmed = (err) =>
+    err?.code === 'email_not_confirmed' || /email not confirmed/i.test(err?.message || '');
+
+  const handleResend = async () => {
+    setError('');
+    setInfo('');
+    setResending(true);
+    try {
+      await client.auth.resendConfirmation(email);
+      setInfo('Confirmation email sent. Open the link in it, then sign in. Check your spam folder too.');
+    } catch (err) {
+      setError(err?.message || 'Could not send the email. Please try again later.');
+    } finally {
+      setResending(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setInfo('');
+    setNeedsConfirm(false);
 
     if (!email.trim() || !email.includes('@')) return setError('Please enter a valid email address.');
     if (password.length < 6) return setError('Password must be at least 6 characters.');
@@ -25,14 +45,20 @@ export default function WelcomeScreen() {
       if (mode === 'signup') {
         const result = await client.auth.signUp(email, password, fullName.trim());
         if (!result.session) {
-          setInfo('Account created. Please check your email to confirm, then sign in.');
+          setInfo('Account created. Please check your email (and spam folder) to confirm, then sign in.');
           setMode('signin');
+          setNeedsConfirm(true);
         }
       } else {
         await client.auth.signInWithPassword(email, password);
       }
     } catch (err) {
-      setError(err?.message || 'Something went wrong. Please try again.');
+      if (isUnconfirmed(err)) {
+        setNeedsConfirm(true);
+        setError('Your email is not confirmed yet. Open the link we emailed you, or send it again.');
+      } else {
+        setError(err?.message || 'Something went wrong. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -99,6 +125,17 @@ export default function WelcomeScreen() {
         {info && (
           <p className="text-sm text-primary bg-primary/10 rounded-lg px-3 py-2">{info}</p>
         )}
+        {needsConfirm && mode === 'signin' && (
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={resending || !email.includes('@')}
+            className="w-full py-2.5 rounded-xl border border-primary text-primary text-sm font-medium hover:bg-primary/10 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {resending && <Loader2 className="w-4 h-4 animate-spin" />}
+            Resend confirmation email
+          </button>
+        )}
 
         <button
           type="submit"
@@ -111,7 +148,7 @@ export default function WelcomeScreen() {
       </form>
 
       <button
-        onClick={() => { setMode(mode === 'signup' ? 'signin' : 'signup'); setError(''); setInfo(''); }}
+        onClick={() => { setMode(mode === 'signup' ? 'signin' : 'signup'); setError(''); setInfo(''); setNeedsConfirm(false); }}
         className="text-sm text-primary font-medium mt-5 hover:underline"
       >
         {mode === 'signup' ? 'Already have an account? Sign in' : "Don't have an account? Create one"}

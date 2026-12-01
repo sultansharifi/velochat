@@ -222,7 +222,18 @@ const auth = {
       await supabase.auth.signUp({
         email: email.trim().toLowerCase(),
         password,
-        options: { data: { full_name: fullName || '' } },
+        options: { data: { full_name: fullName || '' }, emailRedirectTo: appUrl() },
+      })
+    );
+  },
+
+  // Sends the sign-up confirmation email again (Supabase rate-limits this).
+  async resendConfirmation(email) {
+    return unwrap(
+      await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim().toLowerCase(),
+        options: { emailRedirectTo: appUrl() },
       })
     );
   },
@@ -279,6 +290,14 @@ const users = {
     return rows?.[0] || null;
   },
 };
+
+// Where confirmation links land: this app's own address (e.g.
+// https://sultansharifi.github.io/velochat/), never the project's default
+// Site URL, which may still be localhost.
+function appUrl() {
+  if (typeof window === 'undefined') return undefined;
+  return window.location.origin + import.meta.env.BASE_URL;
+}
 
 export const client = {
   auth,
