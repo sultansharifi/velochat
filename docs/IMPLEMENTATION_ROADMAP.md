@@ -14,7 +14,8 @@ it stays online as a backup and reference until V2 replaces it. Each line become
 | 0a | (Done before the zero-users clarification, PR #63) V1 fixes: newest messages hidden after 100 (pagination), group call rings one member, misleading "permanent deletion" text, fake online/ticks/devices/rows removed, Telegram brand removed | – | Allowed under the freeze: bugs and misleading UI only |
 | 1 | `client-net` crate (typed API client, retries, outbox) | v2 server | No UI; integration tests against real server in CI |
 | 2 | `client-core`: account, devices, 1:1 send/receive, sync, message-event model v1 | 1, client-store | Event model includes reply, edit, delete, reaction from day one so they never need server columns |
-| 3 | Flutter app shell + flutter_rust_bridge, Android + Linux CI builds, app lock | 2 | ADR-004 |
+| 3 | Flutter app shell + flutter_rust_bridge, Android + Linux CI builds, app lock | 2 | ADR-004. First slice done (#66): sign-up, 1:1 chat with reply/edit/delete/reactions |
+| 3a | Deployment kit: Docker Compose (server, PostgreSQL, Caddy/TLS, LiveKit, coturn), secrets generated on the server, encrypted backups + restore drill, firewall, monitoring, manual-approval deploy with automatic rollback | v2 server | `v2/deploy/README.md`; tested end to end in CI. Needed before the first phone test |
 | 4 | Chat list + conversation UI, delivery/read receipts (encrypted receipts), typing (encrypted, ephemeral), drafts, unread counts (local) | 3 | Receipts and typing are E2EE messages; server sees only opaque traffic |
 | 5 | Message actions: reply, quote, forward, edit, delete for me / everyone, reactions, pin, select, copy | 4 | All as events |
 | 6 | Organisation: archive, pin, mute, folders, filters, Saved Messages, local search (FTS5 inside SQLCipher), media gallery | 4 | Folder/pin/mute state synced to own linked devices encrypted |
@@ -37,18 +38,19 @@ At the end of each iteration the thread reports: completed, partial, missing,
 changed files, tests passed/failed/not run, security implications, blockers,
 next tasks; and the parity matrix is updated.
 
-## V2 completion estimate (2026-12-01)
+## V2 completion estimate (2026-12-01, after #66)
 
-Roughly **25–30 %** of the work needed to replace V1, ±10 %. Nothing in V2 is
-usable by end users yet because no client app exists.
+Roughly **35–40 %** of the work needed to replace V1, ±10 % (was 25–30 % at
+the audit). The app exists for Android and Linux with 1:1 encrypted text; it
+has not yet run against a real server on a phone.
 
 | Layer | Weight | Done | Basis |
 |---|---|---|---|
 | Server + database | 25 % | ~80 % | Merged PRs #9–#54, CI suites |
 | On-device security libraries (client-store, attachment, call-keys) | 15 % | ~70 % | Merged crates and tests; keystore bindings missing |
-| Client networking + core facade | 15 % | 0 % | Not started before this audit |
-| Flutter app (all screens) | 35 % | 0 % | Not started |
-| Testing, independent review, replacing V1 | 10 % | ~10 % | OTF Security Lab application submitted |
+| Client networking + core facade | 15 % | ~40 % | #64, #65, #66: 1:1 text, edits, reactions, lookup; groups, attachments, receipts, sync to go |
+| Flutter app (all screens) | 35 % | ~10 % | #66: sign-up, chat list, chat, settings, app lock; Android + Linux |
+| Testing, independent review, replacing V1 | 10 % | ~15 % | End-to-end suites for net, core, bridge, app, deploy kit; no external review yet |
 
 Cross-check: of 115 feature rows in the parity matrix (phases A–L), the V2
 column has server-side code for 40 (codes 1–4) and none has a user interface.

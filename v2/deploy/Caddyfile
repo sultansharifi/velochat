@@ -1,6 +1,8 @@
 # Velochat v2 edge (Caddy 2). TLS certificates are obtained and renewed
 # automatically (ACME). The API listens only on 127.0.0.1:8080; Caddy is the
-# only public entry point. Set the domain with:  VELOCHAT_API_DOMAIN=api.example.org
+# only public entry point. One domain serves the API, LiveKit signalling and
+# the Android passkey file; coturn reuses its certificate (see deploy/README.md).
+# Set the domain with:  VELOCHAT_API_DOMAIN=chat.example.org
 #
 # Server env to match this file:
 #   VELOCHAT_BIND=127.0.0.1:8080
@@ -74,6 +76,23 @@
 			header_up -X-Real-IP
 		}
 	}
+	# LiveKit signalling (WebSocket) on the same domain: clients connect to
+	# wss://{$VELOCHAT_API_DOMAIN} and the SDK adds /rtc. Media goes
+	# directly to LiveKit's UDP/TCP ports, not through Caddy.
+	@livekit path /rtc /rtc/*
+	handle @livekit {
+		reverse_proxy 127.0.0.1:7880
+	}
+
+	# Android passkeys: the app may use this domain as its passkey relying
+	# party only if the domain names the app's signing certificate here.
+	handle /.well-known/assetlinks.json {
+		root * /srv/well-known
+		rewrite * /assetlinks.json
+		header Content-Type application/json
+		file_server
+	}
+
 	handle {
 		respond 404
 	}

@@ -1,0 +1,64 @@
+name: v2 server image + deploy kit
+
+# Builds the server image from deploy/server.Dockerfile, runs the whole
+# deployment kit against it on this runner (bootstrap, TLS front door,
+# automatic rollback of a broken release, encrypted backup and restore drill),
+# and on main publishes the image to GHCR as sha-<commit>. It never deploys:
+# that is v2-deploy.yml, which needs a manual approval.
+on:
+  push:
+    branches: [main]
+    paths: ["v2/crates/server/**", "v2/db/**", "v2/deploy/**", "v2/Cargo.lock", ".github/workflows/v2-server-image.yml"]
+  pull_request:
+    paths: ["v2/crates/server/**", "v2/db/**", "v2/deploy/**", "v2/Cargo.lock", ".github/workflows/v2-server-image.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/velochat-server
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Lint the scripts
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q shellcheck age
+          shellcheck -S warning v2/deploy/bootstrap.sh v2/deploy/bin/*.sh v2/deploy/test/*.sh
+          d="$(mktemp -d)" && cp v2/deploy/compose.yaml "$d/" && mkdir "$d/secrets" \
+            && touch "$d/secrets/server.env" "$d/secrets/livekit.env"
+          VELOCHAT_SERVER_IMAGE=x VELOCHAT_SERVER_TAG=y VELOCHAT_API_DOMAIN=example.org \
+            VELOCHAT_PUBLIC_IPV4=192.0.2.1 docker compose -f "$d/compose.yaml" config -q
+      - name: Build
+        working-directory: v2
+        run: |
+          tag="sha-${GITHUB_SHA::12}"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          docker build -f deploy/server.Dockerfile -t "$IMAGE:$tag" .
+          # A release that cannot start, to prove deploy.sh rolls back.
+          printf 'FROM %s\nENTRYPOINT ["/bin/false"]\n' "$IMAGE:$tag" | docker build -t "$IMAGE:broken" -
+      - name: Deployment kit end to end
+        run: sudo v2/deploy/test/stack-test.sh "$IMAGE" "$TAG" broken
+      - name: Logs on failure
+        if: failure()
+        run: cd /opt/velochat && sudo docker compose logs --tail 100 || true
+      - name: Publish (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$TAG"
+          echo "Published $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"

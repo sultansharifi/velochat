@@ -16,7 +16,7 @@ Needs Flutter 3.50.0, Rust stable and `protoc`.
 A build only talks to a server when given one:
 
     --dart-define=VELOCHAT_SERVER_URL=https://chat.example.org/
-    --dart-define=VELOCHAT_TRUST_ROOT=<base64 sealed-sender root public key>
+    --dart-define=VELOCHAT_TRUST_ROOT=<TRUST_ROOT_PUBLIC printed by velochat-certgen>
 
 Without them the app starts and says it has no server.
 

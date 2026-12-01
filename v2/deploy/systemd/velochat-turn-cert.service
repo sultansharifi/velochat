@@ -1,0 +1,7 @@
+[Unit]
+Description=Copy the TLS certificate to coturn
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/velochat/bin/turn-cert.sh

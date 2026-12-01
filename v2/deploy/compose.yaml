@@ -1,0 +1,148 @@
+# Velochat v2 on one server (docs: deploy/README.md).
+#
+# Lives in /opt/velochat on the host, next to:
+#   .env                      non-secret settings (domain, image tag)
+#   secrets/                  created by bootstrap.sh on the server, mode 0700;
+#                             never in git, never in GitHub secrets
+#   well-known/assetlinks.json
+#
+# Every service uses the host network: the firewall (firewall.sh) then
+# decides what is reachable, and Docker cannot open ports behind its back.
+# Only Caddy (80/443), coturn and LiveKit media listen publicly; PostgreSQL,
+# the API and LiveKit signalling listen on 127.0.0.1 only.
+
+name: velochat
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-bookworm
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - listen_addresses=127.0.0.1
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - shared_buffers=256MB
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=peer
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./secrets/postgres_password:/run/secrets/postgres_password:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  # One-shot: applies new migrations from the server image and makes sure
+  # the app's login role exists. deploy.sh runs it before every server start.
+  migrate:
+    image: postgres:16-bookworm
+    network_mode: host
+    profiles: ["tools"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: velochat
+    volumes:
+      - ./migrations:/migrations:ro
+      - ./bin/migrate.sh:/migrate.sh:ro
+      - ./secrets/postgres_password:/run/secrets/postgres_password:ro
+      - ./secrets/app_db_password:/run/secrets/app_db_password:ro
+    entrypoint: ["bash", "/migrate.sh"]
+    logging: *logging
+
+  server:
+    image: ${VELOCHAT_SERVER_IMAGE}:${VELOCHAT_SERVER_TAG}
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ./secrets/server.env
+    environment:
+      VELOCHAT_BIND: 127.0.0.1:8080
+      VELOCHAT_TRUSTED_PROXIES: 127.0.0.1
+      VELOCHAT_DB_ROLE: auth_svc
+      VELOCHAT_KEYS_DB_ROLE: keys_svc
+      VELOCHAT_DELIVERY_DB_ROLE: delivery_svc
+      VELOCHAT_CHANNELS_DB_ROLE: channels_svc
+      VELOCHAT_RP_ID: ${VELOCHAT_API_DOMAIN}
+      VELOCHAT_RP_ORIGIN: https://${VELOCHAT_API_DOMAIN}
+      VELOCHAT_LIVEKIT_URL: wss://${VELOCHAT_API_DOMAIN}
+      VELOCHAT_TURN_URIS: turns:${VELOCHAT_API_DOMAIN}:5349?transport=tcp
+      RUST_LOG: info
+    volumes:
+      - attachments:/var/lib/velochat/attachments
+      - userbackups:/var/lib/velochat/backups
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  caddy:
+    image: caddy:2.11.8-alpine
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      VELOCHAT_API_DOMAIN: ${VELOCHAT_API_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./well-known:/srv/well-known:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - caddy_run:/run/caddy
+      - caddy_logs:/var/log/caddy
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  livekit:
+    image: livekit/livekit-server:v1.13.10
+    network_mode: host
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "${VELOCHAT_PUBLIC_IPV4}"]
+    env_file:
+      - ./secrets/livekit.env
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  coturn:
+    image: coturn/coturn:4.18.0
+    network_mode: host
+    restart: unless-stopped
+    command: ["-c", "/etc/coturn/turnserver.conf", "--external-ip", "${VELOCHAT_PUBLIC_IPV4}"]
+    volumes:
+      # Built by bootstrap.sh from turnserver.conf plus the shared secret.
+      - ./secrets/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      # Copied from Caddy's certificate by bin/turn-cert.sh (daily timer).
+      - ./secrets/turn-tls:/etc/coturn/tls:ro
+    logging: *logging
+
+volumes:
+  pgdata:
+  attachments:
+  userbackups:
+  caddy_data:
+  caddy_config:
+  caddy_run:
+  caddy_logs:

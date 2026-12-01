@@ -1,0 +1,7 @@
+[Unit]
+Description=Velochat health checks
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/velochat/bin/monitor.sh
