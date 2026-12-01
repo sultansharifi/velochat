@@ -111,19 +111,19 @@ fn issued_credentials_work_on_coturn_until_they_expire() {
     let turn = start_turn();
     let now = SystemTime::now();
 
-    let good = issue(&cfg(SECRET, 600), now, [7; 16]);
+    let good = issue(&cfg(SECRET, 600), now).expect("os rng");
     let s = &good.ice_servers[0];
     let (ok, out) = allocate(turn.port, &s.username, &s.credential);
     assert!(ok, "fresh credential refused by coturn:\n{out}");
 
     // Issued 20 minutes ago with a 10-minute lifetime: expired.
-    let old = issue(&cfg(SECRET, 600), now - Duration::from_secs(1200), [8; 16]);
+    let old = issue(&cfg(SECRET, 600), now - Duration::from_secs(1200)).expect("os rng");
     let s = &old.ice_servers[0];
     let (ok, _) = allocate(turn.port, &s.username, &s.credential);
     assert!(!ok, "expired credential accepted");
 
     // Signed with another secret.
-    let forged = issue(&cfg(&"z".repeat(36), 600), now, [9; 16]);
+    let forged = issue(&cfg(&"z".repeat(36), 600), now).expect("os rng");
     let s = &forged.ice_servers[0];
     let (ok, _) = allocate(turn.port, &s.username, &s.credential);
     assert!(!ok, "credential under the wrong secret accepted");

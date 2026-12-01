@@ -60,18 +60,20 @@ pub fn credential(secret: &[u8], username: &str) -> String {
     STANDARD.encode(ring::hmac::sign(&key, username.as_bytes()).as_ref())
 }
 
-/// Credentials valid from `now` for `cfg.ttl`, with `nonce` as the opaque
-/// part of the username.
-pub fn issue(cfg: &TurnConfig, now: SystemTime, nonce: [u8; 16]) -> TurnReply {
+/// Credentials valid from `now` for `cfg.ttl`. The opaque part of the
+/// username is 16 fresh bytes from the OS random generator.
+pub fn issue(cfg: &TurnConfig, now: SystemTime) -> Result<TurnReply, getrandom::Error> {
+    let mut opaque = [0u8; 16];
+    getrandom::fill(&mut opaque)?;
     let expires = now
         .checked_add(cfg.ttl)
         .unwrap_or(now)
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
         .as_secs();
-    let username = format!("{expires}:{}", URL_SAFE_NO_PAD.encode(nonce));
+    let username = format!("{expires}:{}", URL_SAFE_NO_PAD.encode(opaque));
     let credential = credential(cfg.secret.expose().as_bytes(), &username);
-    TurnReply {
+    Ok(TurnReply {
         ice_servers: vec![IceServer {
             urls: cfg.uris.clone(),
             username,
@@ -79,7 +81,7 @@ pub fn issue(cfg: &TurnConfig, now: SystemTime, nonce: [u8; 16]) -> TurnReply {
         }],
         ice_transport_policy: "relay",
         expires_at_unix: expires,
-    }
+    })
 }
 
 async fn turn(
@@ -88,12 +90,13 @@ async fn turn(
 ) -> Result<Json<TurnReply>, ApiError> {
     let cfg = state.config.turn.as_ref().ok_or(ApiError::Unavailable)?;
     principal(&state, &headers).await?;
-    let mut nonce = [0u8; 16];
-    getrandom::fill(&mut nonce).map_err(|_| ApiError::Internal)?;
-    Ok(Json(issue(cfg, SystemTime::now(), nonce)))
+    issue(cfg, SystemTime::now())
+        .map(Json)
+        .map_err(|_| ApiError::Internal)
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
     use crate::config::Secret;
@@ -121,13 +124,16 @@ mod tests {
     #[test]
     fn issue_sets_expiry_and_relay_policy() {
         let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let r = issue(&cfg(), now, [0; 16]);
+        let r = issue(&cfg(), now).expect("os rng");
         assert_eq!(r.expires_at_unix, 1_700_000_600);
         assert_eq!(r.ice_transport_policy, "relay");
         assert_eq!(r.ice_servers.len(), 1);
         let s = &r.ice_servers[0];
-        assert_eq!(s.username, "1700000600:AAAAAAAAAAAAAAAAAAAAAA");
-        // Same input as the Python vector above.
+        let opaque = s
+            .username
+            .strip_prefix("1700000600:")
+            .expect("expiry first");
+        assert_eq!(URL_SAFE_NO_PAD.decode(opaque).expect("base64url").len(), 16);
         assert_eq!(
             s.credential,
             credential(cfg().secret.expose().as_bytes(), &s.username)
@@ -136,10 +142,10 @@ mod tests {
     }
 
     #[test]
-    fn different_nonces_give_unlinkable_usernames() {
+    fn each_issue_gives_an_unlinkable_username() {
         let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let a = issue(&cfg(), now, [1; 16]);
-        let b = issue(&cfg(), now, [2; 16]);
+        let a = issue(&cfg(), now).expect("os rng");
+        let b = issue(&cfg(), now).expect("os rng");
         assert_ne!(a.ice_servers[0].username, b.ice_servers[0].username);
         assert_ne!(a.ice_servers[0].credential, b.ice_servers[0].credential);
     }
