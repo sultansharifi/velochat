@@ -35,6 +35,10 @@ async fn export(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
             ApiError::Internal
         })?
         .ok_or(ApiError::Unauthorized)?;
+    doc["channels"] = store.export_channels(p.account_id).await.map_err(|e| {
+        tracing::error!(error = %e, "channel export failed");
+        ApiError::Internal
+    })?;
     let backup = match &state.backups {
         Some(b) => b.info(p.account_id).await.map_err(|e| {
             tracing::error!(error = %e, "backup info failed");

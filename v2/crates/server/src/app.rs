@@ -38,6 +38,8 @@ pub struct AppState {
     pub keys: Option<KeyStore>,
     /// Message delivery pool (`delivery_svc`). `None` without a database.
     pub delivery: Option<DeliveryStore>,
+    /// Public channels pool (`channels_svc`). `None` without a database.
+    pub channels: Option<crate::channels::ChannelStore>,
     /// `None` without sealed-sender keys: the certificate route answers 503.
     pub sender_certs: Option<Arc<SenderCertIssuer>>,
     /// `None` when no relying party is configured: passkey routes answer 503.
@@ -74,9 +76,17 @@ impl AppState {
             )?),
             None => None,
         };
+        let channels = match &config.database_url {
+            Some(url) => Some(crate::channels::ChannelStore::connect_lazy(
+                url.expose(),
+                config.channels_db_role.clone(),
+            )?),
+            None => None,
+        };
         let mut state = Self::with_sessions(config, sessions);
         state.keys = keys;
         state.delivery = delivery;
+        state.channels = channels;
         Ok(state)
     }
 
@@ -114,6 +124,7 @@ impl AppState {
             sessions,
             keys: None,
             delivery: None,
+            channels: None,
             sender_certs,
             webauthn,
             attachments,
@@ -246,6 +257,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::account_api::routes())
         .merge(crate::calls::routes())
         .merge(crate::call_rooms::routes())
+        .merge(crate::channels_api::routes())
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(cfg.max_body_bytes))
         .layer(tower_http::limit::RequestBodyLimitLayer::new(

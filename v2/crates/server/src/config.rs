@@ -54,6 +54,8 @@ pub struct Config {
     pub keys_db_role: Option<String>,
     /// Role for the message delivery pool (least privilege), e.g. `delivery_svc`.
     pub delivery_db_role: Option<String>,
+    /// Role for the public channels pool (least privilege), e.g. `channels_svc`.
+    pub channels_db_role: Option<String>,
     /// Sealed-sender signing material. Without it, the sender certificate
     /// endpoint answers 503.
     pub sender_cert: Option<SenderCertConfig>,
@@ -140,6 +142,7 @@ impl Default for Config {
             db_role: None,
             keys_db_role: None,
             delivery_db_role: None,
+            channels_db_role: None,
             sender_cert: None,
             webauthn: None,
             allowed_origins: Vec::new(),
@@ -209,6 +212,9 @@ impl Config {
         }
         if let Some(v) = get("VELOCHAT_KEYS_DB_ROLE") {
             cfg.keys_db_role = Some(parse_role("VELOCHAT_KEYS_DB_ROLE", v)?);
+        }
+        if let Some(v) = get("VELOCHAT_CHANNELS_DB_ROLE") {
+            cfg.channels_db_role = Some(parse_role("VELOCHAT_CHANNELS_DB_ROLE", v)?);
         }
         if let Some(v) = get("VELOCHAT_DELIVERY_DB_ROLE") {
             cfg.delivery_db_role = Some(parse_role("VELOCHAT_DELIVERY_DB_ROLE", v)?);

@@ -277,6 +277,21 @@ async fn call_join_needs_livekit_configuration() {
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
 }
 
+#[tokio::test]
+async fn channel_routes_answer_503_without_database() {
+    for (method, path) in [
+        ("GET", "/v1/channels/olga_news"),
+        ("GET", "/v1/channels/olga_news/posts"),
+        ("GET", "/v1/moderation/queue"),
+    ] {
+        let res = app_with(Config::default())
+            .oneshot(req(method, path, Body::empty(), [10, 0, 0, 6]))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+    }
+}
+
 fn cors_app() -> Router {
     let cfg = Config {
         allowed_origins: vec!["https://app.example.org".parse().unwrap()],

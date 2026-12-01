@@ -200,6 +200,15 @@ impl SessionStore {
         Ok(row.try_get(0)?)
     }
 
+    /// The channel part of the data export (migration 0016).
+    pub async fn export_channels(&self, account: Uuid) -> Result<Value, StoreError> {
+        let row = sqlx::query("select channels.export_for($1)")
+            .bind(account)
+            .fetch_one(self.pool())
+            .await?;
+        Ok(row.try_get(0)?)
+    }
+
     /// Stored passkeys of an active account, by id (for account deletion).
     pub async fn account_passkeys(&self, account: Uuid) -> Result<Vec<Value>, StoreError> {
         let rows = sqlx::query("select credential from auth.account_passkeys($1)")

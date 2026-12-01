@@ -24,6 +24,8 @@ pub enum ApiError {
     QueueFull,
     GroupExists,
     Unavailable,
+    Forbidden,
+    HandleTaken,
 }
 
 impl ApiError {
@@ -41,6 +43,8 @@ impl ApiError {
             ApiError::QueueFull => StatusCode::TOO_MANY_REQUESTS,
             ApiError::GroupExists => StatusCode::CONFLICT,
             ApiError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            ApiError::Forbidden => StatusCode::FORBIDDEN,
+            ApiError::HandleTaken => StatusCode::CONFLICT,
         }
     }
 
@@ -58,6 +62,8 @@ impl ApiError {
             ApiError::QueueFull => "recipient_queue_full",
             ApiError::GroupExists => "group_exists",
             ApiError::Unavailable => "unavailable",
+            ApiError::Forbidden => "forbidden",
+            ApiError::HandleTaken => "handle_taken",
         }
     }
 }

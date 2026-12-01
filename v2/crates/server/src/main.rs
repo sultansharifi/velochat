@@ -42,6 +42,11 @@ async fn main() {
             "VELOCHAT_DELIVERY_DB_ROLE not set: delivery pool runs with the login role's privileges"
         );
     }
+    if state.config.db_role.is_some() && state.config.channels_db_role.is_none() {
+        tracing::warn!(
+            "VELOCHAT_CHANNELS_DB_ROLE not set: channels pool runs with the login role's privileges"
+        );
+    }
     if state.sender_certs.is_none() {
         tracing::warn!(
             "VELOCHAT_SERVER_CERTIFICATE/VELOCHAT_SENDER_CERT_KEY not set: sender certificates answer 503"
