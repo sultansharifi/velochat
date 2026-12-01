@@ -68,6 +68,20 @@ pub struct Config {
     pub attachment_ttl: Duration,
     /// Request timeout for attachment uploads and downloads.
     pub attachment_timeout: Duration,
+    /// Google service-account JSON for FCM (`VELOCHAT_FCM_SERVICE_ACCOUNT_FILE`).
+    pub fcm_service_account_file: Option<std::path::PathBuf>,
+    /// APNs token-auth settings (`VELOCHAT_APNS_*`).
+    pub apns: Option<ApnsSettings>,
+}
+
+/// Where the APNs `.p8` key is and how to address Apple.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApnsSettings {
+    pub key_file: std::path::PathBuf,
+    pub key_id: String,
+    pub team_id: String,
+    pub topic: String,
+    pub sandbox: bool,
 }
 
 /// Server certificate (signed offline by the trust root that apps pin) and
@@ -104,6 +118,8 @@ impl Default for Config {
             attachment_dir: None,
             attachment_ttl: Duration::from_secs(30 * 24 * 3600),
             attachment_timeout: Duration::from_secs(120),
+            fcm_service_account_file: None,
+            apns: None,
         }
     }
 }
@@ -204,6 +220,44 @@ impl Config {
             let days: u64 = parse_in_range("VELOCHAT_ATTACHMENT_TTL_DAYS", &v, 1, 90)?;
             cfg.attachment_ttl = Duration::from_secs(days * 24 * 3600);
         }
+        if let Some(v) = get("VELOCHAT_FCM_SERVICE_ACCOUNT_FILE") {
+            cfg.fcm_service_account_file = Some(absolute("VELOCHAT_FCM_SERVICE_ACCOUNT_FILE", &v)?);
+        }
+        match (
+            get("VELOCHAT_APNS_KEY_FILE"),
+            get("VELOCHAT_APNS_KEY_ID"),
+            get("VELOCHAT_APNS_TEAM_ID"),
+            get("VELOCHAT_APNS_TOPIC"),
+        ) {
+            (None, None, None, None) => {}
+            (Some(f), Some(key_id), Some(team_id), Some(topic)) => {
+                let sandbox = match get("VELOCHAT_APNS_SANDBOX").as_deref() {
+                    None | Some("false") => false,
+                    Some("true") => true,
+                    Some(_) => {
+                        return Err(ConfigError::Invalid {
+                            name: "VELOCHAT_APNS_SANDBOX",
+                            reason: "expected true or false".into(),
+                        })
+                    }
+                };
+                cfg.apns = Some(ApnsSettings {
+                    key_file: absolute("VELOCHAT_APNS_KEY_FILE", &f)?,
+                    key_id,
+                    team_id,
+                    topic,
+                    sandbox,
+                });
+            }
+            _ => {
+                return Err(ConfigError::Invalid {
+                    name: "VELOCHAT_APNS_KEY_FILE",
+                    reason:
+                        "VELOCHAT_APNS_KEY_FILE, _KEY_ID, _TEAM_ID and _TOPIC must be set together"
+                            .into(),
+                })
+            }
+        }
         if let Some(v) = get("VELOCHAT_ALLOWED_ORIGINS") {
             cfg.allowed_origins = v
                 .split(',')
@@ -217,6 +271,18 @@ impl Config {
 
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
+    }
+}
+
+fn absolute(name: &'static str, v: &str) -> Result<std::path::PathBuf, ConfigError> {
+    let p = std::path::PathBuf::from(v);
+    if p.is_absolute() {
+        Ok(p)
+    } else {
+        Err(ConfigError::Invalid {
+            name,
+            reason: "expected an absolute path".into(),
+        })
     }
 }
 

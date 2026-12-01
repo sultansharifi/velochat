@@ -52,6 +52,20 @@ async fn main() {
             "VELOCHAT_RP_ID/VELOCHAT_RP_ORIGIN not set: passkey endpoints will answer 503"
         );
     }
+    let mut state = state;
+    match build_pusher(&state.config) {
+        Ok(Some(p)) => {
+            tracing::info!(pusher = ?p, "push wake-ups enabled");
+            state.pusher = Some(std::sync::Arc::new(p));
+        }
+        Ok(None) => {
+            tracing::warn!("no FCM/APNs credentials: devices are not woken (apps must poll)")
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "invalid push configuration");
+            std::process::exit(2);
+        }
+    }
     match &state.attachments {
         None => {
             tracing::warn!("VELOCHAT_ATTACHMENT_DIR not set: attachment endpoints will answer 503")
@@ -93,4 +107,37 @@ async fn main() {
         tracing::error!(error = %e, "server error");
         std::process::exit(1);
     }
+}
+
+fn build_pusher(
+    cfg: &Config,
+) -> Result<Option<velochat_server::push::Pusher>, velochat_server::push::PushConfigError> {
+    use velochat_server::push::{self, ApnsConfig, FcmConfig, PushConfigError, Pusher};
+    let fcm = match &cfg.fcm_service_account_file {
+        None => None,
+        Some(path) => {
+            let json = std::fs::read_to_string(path)
+                .map_err(|_| PushConfigError::Read("VELOCHAT_FCM_SERVICE_ACCOUNT_FILE"))?;
+            Some(FcmConfig::from_service_account(&json, push::FCM_BASE)?)
+        }
+    };
+    let apns = match &cfg.apns {
+        None => None,
+        Some(a) => {
+            let pem = std::fs::read_to_string(&a.key_file)
+                .map_err(|_| PushConfigError::Read("VELOCHAT_APNS_KEY_FILE"))?;
+            let base = if a.sandbox {
+                push::APNS_SANDBOX
+            } else {
+                push::APNS_PRODUCTION
+            };
+            Some(ApnsConfig::new(
+                &pem, &a.key_id, &a.team_id, &a.topic, base,
+            )?)
+        }
+    };
+    if fcm.is_none() && apns.is_none() {
+        return Ok(None);
+    }
+    Pusher::new(fcm, apns).map(Some)
 }
