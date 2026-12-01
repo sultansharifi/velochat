@@ -1,6 +1,6 @@
 # Velochat feature parity matrix
 
-Audit date: 2026-12-01. Audited commit: `7aad94c` (main) plus open PRs #60 and #61.
+Audit date: 2026-12-01. Audited commit: `7aad94c` (main) plus PRs #60 and #61 (merged during the audit).
 Reference set: Telegram's public FAQ, feature history ("evolution"), blog and core
 docs. Velochat aims at the same *capabilities*, not Telegram's look, brand or
 data model. Where Telegram's design is weaker on privacy (cloud chats readable by
@@ -78,7 +78,7 @@ fake control is removed instead of implemented.
 |---|---|---|---|---|
 | Send/receive text 1:1 | 1 | 4 | `ChatWindow.jsx`; v2 `delivery_api.rs` | v1 smoke (needs creds); v2 `cargo test`, spike `signal_1to1.rs` |
 | Send/receive in groups | 1 | 4 | v1 same; v2 `mls_api.rs`, `delivery.rs` group | v2 `server_groups.rs` |
-| Reply to messages | 3 (PR #60 open) | 6 | PR #60 | PR #60 `message-status.test.mjs` |
+| Reply to messages | 2 (PR #60 merged, needs owner SQL) | 6 | PR #60 | PR #60 `message-status.test.mjs` |
 | Quoted / selected-text quotes | 6 | 6 | | |
 | Forward / forward to many | 6 | 6 | | |
 | Edit + edited indicator | 7 (v1 messages are immutable by design, F-02) | 6 | `phase05_security_hardening.sql` | |
@@ -86,7 +86,7 @@ fake control is removed instead of implemented.
 | Delete for everyone | 3 (sender-only row delete exists in RLS, no UI) | 6 | initial schema policy | RLS audit |
 | Copy / select text | 2 | 6 | `MessageBubble.jsx` user-select | |
 | Multi-select | 6 | 6 | | |
-| Pin / unpin | 3 (PR #60) | 6 | | |
+| Pin / unpin | 2 (PR #60 merged) | 6 | | |
 | Reactions + counts | 6 | 6 | | |
 | Mentions / hashtags | 6 | 6 | | |
 | Rich text / markdown | 6 | 6 | `react-markdown` installed but unused | |
@@ -114,7 +114,7 @@ fake control is removed instead of implemented.
 | Built-in filters | 6 | 6 | | |
 | Mark read / unread | 6 | 6 | PR #60 adds read RPC | |
 | Clear local history | 6 | 3 (client-store delete APIs) | `history.rs` | |
-| Leave / delete conversation | 3 (PR #61 leave group) | 4 (`mls_api.rs` remove) | | |
+| Leave / delete conversation | 2 (PR #61 merged, leave group) | 4 (`mls_api.rs` remove) | | |
 | Saved Messages | 5 | 6 | | |
 | Personal reminders | 6 | 6 | | |
 | Global search (contacts + chat names) | 3 (sidebar filters chat names only) | 6 | `ChatSidebar.jsx` | |
@@ -130,9 +130,9 @@ fake control is removed instead of implemented.
 | Feature | v1 | v2 | Source | Tests |
 |---|---|---|---|---|
 | Create group | 1 | 4 | `NewGroupDialog.jsx`; v2 `POST /v1/groups` | RLS audit, v2 tests |
-| Group info page / member list | 3 (PR #61) | 6 | | |
+| Group info page / member list | 2 (PR #61 merged) | 6 | | |
 | Add member | 1 (PR #59, admin RPC) | 4 (MLS commit) | `20261201190000_group_add_member.sql` | RLS audit results 2026-12-01 |
-| Remove member / leave | 3 (PR #61) | 4 | | spike `mls_groups.rs` removed member can't decrypt |
+| Remove member / leave | 2 (PR #61 merged) | 4 | | spike `mls_groups.rs` removed member can't decrypt |
 | Ownership transfer / multiple admins / granular permissions | 6 | 6 | single `group_admin_email` | |
 | Restrictions, ban/unban | 6 | 6 | | |
 | Invite links (expiring, revocable, QR) | 6 (`invite_link` column unused) | 6 | | |
