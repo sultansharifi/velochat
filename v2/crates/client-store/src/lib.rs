@@ -28,12 +28,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use rusqlite::{params, Connection, OptionalExtension};
+
+mod history;
+pub use history::{Cursor, StoredMessage, MAX_BODY};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 type SignalResult<T> = Result<T, SignalProtocolError>;
 
 /// Schema version written to `PRAGMA user_version`.
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 
 /// The raw 32-byte SQLCipher key. Zeroized on drop; never printed.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
@@ -76,6 +79,8 @@ pub enum StoreError {
     NoIdentity,
     #[error("OpenMLS storage lock poisoned")]
     Poisoned,
+    #[error("message body is larger than {} bytes", history::MAX_BODY)]
+    TooLarge,
     #[error("unsupported store version {0}")]
     Version(i32),
     #[error(transparent)]
@@ -194,6 +199,10 @@ fn migrate(conn: &Connection) -> Result<(), StoreError> {
                  pragma user_version = 2;
                  commit;",
             )?;
+            migrate(conn)
+        }
+        2 => {
+            conn.execute_batch(history::SCHEMA_V3)?;
             Ok(())
         }
         SCHEMA_VERSION => Ok(()),
@@ -254,7 +263,7 @@ impl EncryptedStore {
             .ok_or(StoreError::NoIdentity)?;
         let identity = IdentityKeyPair::try_from(kp.as_slice())?;
         let conn = Rc::new(conn);
-        Ok(Self {
+        let store = Self {
             identity_store: IdentityDb {
                 conn: conn.clone(),
                 identity,
@@ -266,7 +275,10 @@ impl EncryptedStore {
             kyber_pre_key_store: KyberPreKeyDb { conn: conn.clone() },
             conn,
             mls_saved: RefCell::new(HashMap::new()),
-        })
+        };
+        // Disappearing messages whose time passed while the app was closed.
+        store.purge_expired(history::now_ms())?;
+        Ok(store)
     }
 
     /// Save a last-resort Kyber prekey: kept after use, but a base key may
