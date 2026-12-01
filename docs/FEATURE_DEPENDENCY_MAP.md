@@ -1,7 +1,7 @@
 # Feature dependency map (V2)
 
 How features depend on each other, what each needs from server, database and
-client, and what "done" means. V2 only; V1 is frozen (owner decision 2026-12-01).
+client, and what "done" means. V2 only; V1 gets no further development (owner decisions 2026-12-01).
 
 ## Foundations everything else depends on
 

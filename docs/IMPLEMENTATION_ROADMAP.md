@@ -1,7 +1,8 @@
 # Implementation roadmap
 
-Updated 2026-12-01. V2 only (owner decision 2026-12-01). V1 receives security and
-critical bug fixes only. Each line becomes one or more small PRs; a slice is
+Updated 2026-12-01. One app, one architecture, one roadmap: V2 only (owner
+decisions 2026-12-01). V1 has zero real users and gets no further development;
+it stays online as a backup and reference until V2 replaces it. Each line becomes one or more small PRs; a slice is
 "done" only by the definition in the master spec §20 (UI + backend + persistence
 + authorization + errors + tests with recorded evidence + docs).
 
@@ -10,7 +11,7 @@ critical bug fixes only. Each line becomes one or more small PRs; a slice is
 | Step | Slice | Depends on | Notes |
 |---|---|---|---|
 | 0 | Audit and these five docs | – | This PR |
-| 0a | V1 critical fixes: newest messages hidden after 100 (pagination), group call rings one member, misleading "permanent deletion" text, fake online/ticks/devices/rows removed, Telegram brand removed | – | Allowed under the freeze: bugs and misleading UI only |
+| 0a | (Done before the zero-users clarification, PR #63) V1 fixes: newest messages hidden after 100 (pagination), group call rings one member, misleading "permanent deletion" text, fake online/ticks/devices/rows removed, Telegram brand removed | – | Allowed under the freeze: bugs and misleading UI only |
 | 1 | `client-net` crate (typed API client, retries, outbox) | v2 server | No UI; integration tests against real server in CI |
 | 2 | `client-core`: account, devices, 1:1 send/receive, sync, message-event model v1 | 1, client-store | Event model includes reply, edit, delete, reaction from day one so they never need server columns |
 | 3 | Flutter app shell + flutter_rust_bridge, Android + Linux CI builds, app lock | 2 | ADR-004 |
@@ -26,9 +27,8 @@ critical bug fixes only. Each line becomes one or more small PRs; a slice is
 | 13 | Channels/communities UI on existing APIs, discovery, aggregate counts | 3 | Public, labelled non-E2EE |
 | 14 | i18n (en, fa, ps, ar, zh, tr, ru) + RTL, themes, accessibility | 3 | Built into the app shell from step 3; translations filled here |
 | 15 | iOS / macOS / Windows | 3 | Needs owner's Apple account |
-| 16 | V1 → V2 opt-in transition tools | 4 | See CLIENT_INTEGRATION_PLAN §4 |
 | 17 | Polls, scheduled/silent messages, stickers, translation (on-device) | 5 | |
-| 18 | Release gates, independent review, V1 decommission | all | Owner approval |
+| 18 | Release gates, independent review, replace V1 on the website, remove V1 code/deps/infra | all | Owner approval; see CLIENT_INTEGRATION_PLAN §4 |
 | – | Bots, business, payments, AI | owner approval | Disabled by default (spec §16) |
 
 ## Per-iteration reporting
@@ -48,7 +48,7 @@ usable by end users yet because no client app exists.
 | On-device security libraries (client-store, attachment, call-keys) | 15 % | ~70 % | Merged crates and tests; keystore bindings missing |
 | Client networking + core facade | 15 % | 0 % | Not started before this audit |
 | Flutter app (all screens) | 35 % | 0 % | Not started |
-| Testing, independent review, migration, decommission | 10 % | ~10 % | OTF Security Lab application submitted |
+| Testing, independent review, replacing V1 | 10 % | ~10 % | OTF Security Lab application submitted |
 
 Cross-check: of 115 feature rows in the parity matrix (phases A–L), the V2
 column has server-side code for 40 (codes 1–4) and none has a user interface.

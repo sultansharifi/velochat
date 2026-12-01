@@ -1,8 +1,9 @@
 # Client integration plan (V2)
 
-Status: plan, 2026-12-01. Owner decision of the same day: **V2 is the single
-long-term architecture**; V1 is frozen except for security and critical bug
-fixes; nothing is implemented twice.
+Status: plan, 2026-12-01. Owner decisions of the same day: **V2 is the single
+architecture**; V1 gets no further development and is kept only as a backup
+and reference until V2 replaces it; nothing is implemented twice; there are no
+real users, so no migration.
 
 ## 1. What exists and what is missing
 
@@ -69,29 +70,23 @@ Rules:
 Browser: per ADR-004 a browser client is deferred and, if built, ships under the
 reduced-assurance web threat model in `docs/security/THREAT_MODEL.md`.
 
-## 4. V1 → V2 transition (opt-in, explicit)
+## 4. Replacing V1
 
-1. **No silent migration.** V1 accounts, passwords, sessions and plaintext
-   messages are never copied into V2. V2 accounts are created fresh with a
-   passkey on the user's device.
-2. **Discovery bridge (optional, user-approved):** a V1 user may, inside V1,
-   choose "Move to new Velochat". V1 then shows a one-time code; entering it in
-   V2 lets V2 tell that person's V1 contacts (who also opted in) "X is now on the
-   new app". Nothing else is linked. This needs one small V1 table and is a
-   security-reviewed change, so it is built only after V2 C2 ships.
-3. **Old history stays old.** A user may export their own V1 history as a file
-   (already possible via Supabase data they can read). If they import it into V2
-   it is shown in a separate read-only "Imported from old Velochat (not
-   end-to-end encrypted)" archive, never mixed into E2EE chats, never claimed as
-   E2EE.
-4. **Decommission gates.** V1 is turned off only when all of these hold:
-   V2 passes `docs/security/SECURITY_RELEASE_CHECKLIST.md` including
-   independent review; functional parity for everything in the matrix marked as
-   "V1 behaviour to re-implement"; at least 30 days' notice in V1; export still
-   available during notice; owner's explicit approval.
-5. **After shutdown:** Supabase data is deleted per a written retention plan
-   (owner runs the final SQL); storage bucket emptied; GitHub Pages deployment
-   replaced by a static notice page.
+Velochat has **no real users** (owner, 2026-12-01), so there is no user
+migration and no legacy compatibility work. V1 stays online only as a backup and
+functional reference until V2 replaces it.
+
+1. V1 gets no new features. Its code is the reference for which behaviours V2
+   must have (the V1 column of the parity matrix).
+2. When V2 passes the functional tests and the gates in
+   `docs/security/SECURITY_RELEASE_CHECKLIST.md` (including independent review)
+   and the owner approves, the existing website is switched from the V1 build
+   to V2: either the V2 web client under the reduced-assurance web threat model,
+   or a page that links to the V2 apps (owner's choice at that point).
+3. Then V1 is removed: `src/`, V1 npm dependencies, Capacitor V1 Android
+   project, `supabase/` and the Supabase project (owner deletes it; nothing is
+   kept because no user data exists), V1 CI jobs and the Pages workflow's V1
+   build.
 
 ## 5. Risks
 

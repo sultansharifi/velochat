@@ -1,7 +1,8 @@
 # Technical debt
 
-Audit 2026-12-01. V1 is frozen (owner decision 2026-12-01), so V1 debt is fixed
-only when it is a security issue or a critical bug; the rest is retired with V1.
+Audit 2026-12-01. V1 has no real users and gets no further development (owner
+decisions 2026-12-01). V1 debt is not paid down; it is deleted with V1 when V2
+replaces it. Items marked fixed were handled in PR #63 before that clarification.
 
 ## V1 (legacy, frozen)
 

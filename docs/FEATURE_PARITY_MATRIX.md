@@ -33,13 +33,13 @@ table stays readable. "Tests" lists what actually covers the feature today.
 
 ## Direction (owner decision, 2026-12-01)
 
-V2 (Rust security core + Flutter client, ADR-004) is the only long-term
-architecture. V1 is **frozen**: it receives only essential security fixes and
-critical bug fixes. Every new feature below is built once, in V2. The v1 column
+V2 (Rust security core + Flutter client, ADR-004) is the only architecture.
+V1 has **zero real users** and gets no further development; it stays online as
+a backup and reference until V2 replaces it (no user migration). Every new feature below is built once, in V2. The v1 column
 is kept so we know which V1 behaviour must be re-implemented in V2 before V1 can
 be retired, and to track misleading V1 UI that must be removed. See
-[CLIENT_INTEGRATION_PLAN.md](CLIENT_INTEGRATION_PLAN.md) for the opt-in migration
-and decommission rules.
+[CLIENT_INTEGRATION_PLAN.md](CLIENT_INTEGRATION_PLAN.md) §4 for how V1 is replaced
+and removed.
 
 ## Section 4: observed issues in the current v1 app
 
