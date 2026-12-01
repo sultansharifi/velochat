@@ -258,7 +258,7 @@ fn st08_mls_state_is_not_in_the_file_in_clear() {
     let contains = |needle: &[u8]| raw.windows(needle.len()).any(|w| w == needle);
     for b in &saved {
         // A 24-byte run of any stored key or value would show it in clear.
-        for chunk in b.chunks_exact(24) {
+        for chunk in b.as_chunks::<24>().0 {
             assert!(!contains(chunk), "stored OpenMLS bytes in clear");
         }
     }
