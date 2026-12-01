@@ -3027,3 +3027,101 @@ async fn s14_turn_credentials_are_short_lived_relay_only_and_anonymous() {
     assert_ne!(b["ice_servers"][0]["username"], s["username"]);
     db.drop_db().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s15_call_join_needs_the_call_secret_and_reveals_no_one() {
+    let db = TestDb::new().await;
+    let api_secret = "s15-livekit-secret-for-tests-only-012345";
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        livekit: Some(velochat_server::config::LivekitConfig {
+            url: "wss://media.example.org".into(),
+            api_key: "vckey".into(),
+            api_secret: Secret::new(api_secret),
+        }),
+        ..Config::default()
+    };
+    let app = router(AppState::new(cfg).expect("state"));
+    let alice = user(&db, "alice").await;
+    let bob = user(&db, "bob").await;
+    let mut call_secret = [0u8; 32];
+    OsRng.try_fill_bytes(&mut call_secret).expect("rng");
+    let body = json!({"call_secret": B64.encode(call_secret)});
+
+    let (st, _) = call(&app, "POST", "/v1/calls/join", None, Some(body.clone())).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    for bad in [
+        json!({"call_secret": "short"}),
+        json!({"call_secret": B64.encode([1u8; 31])}),
+        json!({}),
+    ] {
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/v1/calls/join",
+            Some(&alice.token),
+            Some(bad),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    let (st, a) = call(
+        &app,
+        "POST",
+        "/v1/calls/join",
+        Some(&alice.token),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, b) = call(&app, "POST", "/v1/calls/join", Some(&bob.token), Some(body)).await;
+    assert_eq!(a["url"], "wss://media.example.org");
+    // Both members land in the same room, under unrelated identities.
+    assert_eq!(a["room"], b["room"]);
+    assert_eq!(
+        a["room"].as_str().expect("room"),
+        velochat_server::call_rooms::room_name(&call_secret)
+    );
+    assert_ne!(a["identity"], b["identity"]);
+
+    // Someone without the secret gets a different room.
+    let mut other = [0u8; 32];
+    OsRng.try_fill_bytes(&mut other).expect("rng");
+    let (_, c) = call(
+        &app,
+        "POST",
+        "/v1/calls/join",
+        Some(&bob.token),
+        Some(json!({"call_secret": B64.encode(other)})),
+    )
+    .await;
+    assert_ne!(c["room"], a["room"]);
+
+    // The reply and the token name no account or device and hold no secret.
+    let token_payload = String::from_utf8(
+        B64.decode(
+            a["token"]
+                .as_str()
+                .expect("token")
+                .split('.')
+                .nth(1)
+                .expect("jwt"),
+        )
+        .expect("b64"),
+    )
+    .expect("utf8");
+    let text = format!("{a}{token_payload}");
+    for (what, leak) in [
+        ("Alice's account id", alice.account.to_string()),
+        ("Alice's device id", alice.device.to_string()),
+        ("Alice's access token", alice.token.clone()),
+        ("the call secret", B64.encode(call_secret)),
+        ("the LiveKit API secret", api_secret.to_owned()),
+    ] {
+        assert!(!text.contains(&leak), "join reply contains {what}");
+    }
+    db.drop_db().await;
+}

@@ -283,3 +283,15 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `deploy/turnserver.conf` loaded by coturn with no configuration errors; a credential minted with its secret allocates; relaying to a loopback peer is refused with `403 Forbidden IP` | checked locally by hand |
 | Full server suite (with `--include-ignored`), clippy `-D warnings`, fmt, cargo-deny | pass |
 | Not covered | TLS on 5349 (needs the real certificate on media-1); packet capture of a real call through the relay (with the call client) |
+
+## v2 — Phase 4 call rooms (LiveKit join tokens), 2026-12-01
+| Check | Result |
+|---|---|
+| `crates/server/tests/livekit.rs` against a **real LiveKit 1.13.11** (docker image pinned by digest; `/rtc/validate` runs the same token checks as a join): an issued token is accepted; a token signed with another API secret is refused; a token issued 10 minutes ago is refused; a real token with its room edited to another call's room is refused | **1 passed** (runs in CI, `rust` job starts LiveKit) |
+| `src/call_rooms.rs` unit tests: the room is stable for one secret, differs between secrets and does not contain the secret; the HS256 token verifies, `iss` is the key id, `sub` is the random identity, it expires 2 minutes after issue and the grant is exactly join/publish/subscribe/data for that room with no admin, create, list, record, hidden or agent rights; two joins get two identities in one room | **3 passed** |
+| `src/config.rs`: `wss://` accepted, `ws://` only for localhost, `https://` and URLs with credentials refused, key ids limited to letters/digits/`_-`, secret shorter than 32 characters refused, partial settings refused, `Debug` hides the secret | pass |
+| `tests/http.rs`: `/v1/calls/join` answers 503 without LiveKit configuration | pass (16 http tests) |
+| Spike `s15_call_join_needs_the_call_secret_and_reveals_no_one` (real server, PostgreSQL 16): no token 401; short, 31-byte or missing secrets 400; Alice and Bob with the same secret get the same room under different identities; another secret gives another room; neither the reply nor the token payload contains an account id, device id, access token, the call secret or the API secret | **1 passed** (36 spike tests in total) |
+| `deploy/livekit.yaml` loaded by the same LiveKit image with no network at all (proves no third-party STUN lookup at start) | checked locally by hand |
+| Full server suite (with `--include-ignored`), clippy `-D warnings`, fmt | pass |
+| Not covered | frame-level E2EE (next step, SR-C08); a packet capture on the SFU during a real call; kicking a removed member from a call already in progress (they keep the old frame key until the group's next epoch, see ADR-006) |
