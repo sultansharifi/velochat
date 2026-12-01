@@ -1,7 +1,5 @@
 import { ArrowLeft, Phone, MoreVertical, Search, Video, UserPlus } from 'lucide-react';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { useState } from 'react';
 import { MediaImg } from '@/lib/media';
 
 const avatarColors = [
@@ -29,6 +27,7 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
         conversation.participant_emails?.[i] !== currentUserEmail
       ) || conversation?.participant_names?.[0] || 'Unknown');
   const memberCount = isGroup ? conversation?.participant_emails?.length : null;
+  const [menuOpen, setMenuOpen] = useState(false);
   const isAdmin = isGroup && !!currentUserEmail &&
     conversation?.group_admin_email?.toLowerCase() === currentUserEmail.toLowerCase();
 
@@ -71,25 +70,30 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
         <button onClick={onVideoCall} aria-label="Video call" className="p-2 rounded-full hover:bg-secondary transition-colors">
           <Video className="w-5 h-5 text-muted-foreground" />
         </button>
-        {isAdmin && onAddMember ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button aria-label="More options" className="p-2 rounded-full hover:bg-secondary transition-colors">
-                <MoreVertical className="w-5 h-5 text-muted-foreground" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={onAddMember}>
-                <UserPlus className="w-4 h-4 mr-2" />
-                Add member
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          <button aria-label="More options" className="p-2 rounded-full hover:bg-secondary transition-colors">
+        <div className="relative">
+          <button
+            aria-label="More options"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(o => !o)}
+            className="p-2 rounded-full hover:bg-secondary transition-colors"
+          >
             <MoreVertical className="w-5 h-5 text-muted-foreground" />
           </button>
-        )}
+          {menuOpen && isAdmin && onAddMember && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+              <div className="absolute right-0 top-full mt-1 z-50 min-w-40 rounded-lg border border-border bg-card shadow-lg py-1">
+                <button
+                  onClick={() => { setMenuOpen(false); onAddMember(); }}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-secondary"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  Add member
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
