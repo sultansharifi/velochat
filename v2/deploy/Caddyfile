@@ -51,7 +51,8 @@
 		respond 404
 	}
 
-	# Access log without query strings or headers (no tokens in logs).
+	# Access log without query strings, headers or client addresses: no tokens
+	# and no IP addresses are ever written to disk (zero-access metadata).
 	log {
 		output file /var/log/caddy/velochat-access.log {
 			roll_size 50MiB
@@ -60,6 +61,9 @@
 		format filter {
 			request>uri regexp \?.*$ ""
 			request>headers delete
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
 			resp_headers delete
 		}
 	}

@@ -9,6 +9,25 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// The address a bucket is keyed by. One IPv6 subscriber usually owns a whole
+/// /64, so per-address buckets would let a client rotate addresses to escape
+/// the limit; IPv6 is therefore bucketed by its /64 prefix. IPv4-mapped IPv6
+/// addresses count as the IPv4 address. Keys live only in memory and are
+/// never logged or stored.
+fn bucket_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => {
+                let mut seg = v6.segments();
+                seg[4..].fill(0);
+                IpAddr::V6(seg.into())
+            }
+        },
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Bucket {
     tokens: f64,
@@ -46,6 +65,7 @@ impl RateLimiter {
     }
 
     pub fn check_at(&self, ip: IpAddr, now: Instant) -> bool {
+        let ip = bucket_key(ip);
         // A poisoned lock means a panic elsewhere; fail closed for this request.
         let Ok(mut map) = self.buckets.lock() else {
             return false;
@@ -100,6 +120,27 @@ mod tests {
         assert!(rl.check_at(A, t));
         assert!(rl.check_at(A, t));
         assert!(!rl.check_at(A, t));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn ipv6_is_bucketed_per_64_and_mapped_v4_is_v4() {
+        let rl = RateLimiter::new(1, Duration::from_secs(60), 100);
+        let now = Instant::now();
+        let a: IpAddr = "2001:db8:1:2::1".parse().unwrap();
+        let same64: IpAddr = "2001:db8:1:2:ffff:ffff:ffff:ffff".parse().unwrap();
+        let other64: IpAddr = "2001:db8:1:3::1".parse().unwrap();
+        assert!(rl.check_at(a, now));
+        assert!(
+            !rl.check_at(same64, now),
+            "rotating inside a /64 must not reset the limit"
+        );
+        assert!(rl.check_at(other64, now));
+        let v4: IpAddr = "198.51.100.9".parse().unwrap();
+        let mapped: IpAddr = "::ffff:198.51.100.9".parse().unwrap();
+        assert!(rl.check_at(v4, now));
+        assert!(!rl.check_at(mapped, now));
+        assert_eq!(rl.len(), 3);
     }
 
     #[test]

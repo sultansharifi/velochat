@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { applyIpPrivacy } from '@/lib/icePolicy';
 
 // ICE servers for WebRTC calls.
 // Primary source: short-lived Cloudflare TURN credentials issued by the
@@ -41,7 +42,19 @@ const CACHE_MS = 12 * 60 * 60 * 1000;
 let cached = null;
 let cachedAt = 0;
 
+// Returns the RTCPeerConnection config. When a TURN relay is available the
+// call is relay-only, so the other person never learns your IP address.
 export async function getIceServers() {
+  const raw = await fetchIceServers();
+  const { config, relayOnly } = applyIpPrivacy(raw);
+  if (!relayOnly) {
+    // eslint-disable-next-line no-console
+    console.warn('[calls] No TURN relay available: this call connects directly and may reveal IP addresses.');
+  }
+  return config;
+}
+
+async function fetchIceServers() {
   if (cached && Date.now() - cachedAt < CACHE_MS) return cached;
   try {
     const { data, error } = await supabase.functions.invoke(TURN_FUNCTION);

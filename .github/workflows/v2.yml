@@ -102,6 +102,26 @@ jobs:
           docker run --rm -e VELOCHAT_API_DOMAIN=api.example.org \
             -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             caddy:2.11.9 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Edge access log holds no IP addresses or query strings
+        run: |
+          mkdir -p "$RUNNER_TEMP/caddylog" "$RUNNER_TEMP/caddyrun"
+          docker run -d --name edge --network host -e VELOCHAT_API_DOMAIN=localhost \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$RUNNER_TEMP/caddylog:/var/log/caddy" \
+            -v "$RUNNER_TEMP/caddyrun:/run/caddy" \
+            caddy:2.11.9 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+          for i in $(seq 1 30); do curl -sk -o /dev/null https://localhost/healthz && break; sleep 1; done
+          # No backend runs here, so these return 502/404; they are still logged.
+          curl -sk -o /dev/null -w '%{http_code}\n' 'https://localhost/v1/messages?token=leakcheck' -H 'Authorization: Bearer leakcheck'
+          curl -sk -o /dev/null -w '%{http_code}\n' 'https://localhost/elsewhere?token=leakcheck'
+          sleep 2
+          log=$(sudo cat "$RUNNER_TEMP/caddylog/velochat-access.log")
+          docker rm -f edge >/dev/null
+          test -n "$log" || { echo "access log is empty: the check would prove nothing"; exit 1; }
+          echo "$log" | head -n 3
+          if echo "$log" | grep -E '"(remote_ip|remote_port|client_ip)"|127\.0\.0\.1|::1|leakcheck'; then
+            echo "access log leaks an IP address or a token"; exit 1
+          fi
 
   e2ee-spike:
     runs-on: ubuntu-24.04
