@@ -1,0 +1,21 @@
+[package]
+name = "velochat-load"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "Load generator for the Phase 5 load test (see run.sh)"
+
+[lints]
+workspace = true
+
+[dependencies]
+velochat-server = { path = "../crates/server", version = "0.1.0" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "http2"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+rand = "0.9"

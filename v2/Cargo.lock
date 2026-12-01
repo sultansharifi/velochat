@@ -4623,6 +4623,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "velochat-load"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "rand 0.9.5",
+ "reqwest",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "uuid",
+ "velochat-server",
+]
+
+[[package]]
 name = "velochat-server"
 version = "0.1.0"
 dependencies = [
