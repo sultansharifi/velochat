@@ -190,6 +190,16 @@ impl SessionStore {
         }
     }
 
+    /// Everything the database holds about the account, as one JSON
+    /// document (migration 0015). `None` if the account does not exist.
+    pub async fn export_account(&self, account: Uuid) -> Result<Option<Value>, StoreError> {
+        let row = sqlx::query("select auth.export_account($1)")
+            .bind(account)
+            .fetch_one(self.pool())
+            .await?;
+        Ok(row.try_get(0)?)
+    }
+
     /// Stored passkeys of an active account, by id (for account deletion).
     pub async fn account_passkeys(&self, account: Uuid) -> Result<Vec<Value>, StoreError> {
         let rows = sqlx::query("select credential from auth.account_passkeys($1)")

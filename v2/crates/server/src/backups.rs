@@ -126,6 +126,20 @@ impl BackupStore {
         Ok(Some((file, meta.len())))
     }
 
+    /// Size and last upload time (Unix seconds) of the account's backup,
+    /// for the data export. `None` if there is none or it has expired.
+    pub async fn info(&self, account: Uuid) -> std::io::Result<Option<(u64, u64)>> {
+        let Some((file, len)) = self.get(account).await? else {
+            return Ok(None);
+        };
+        let modified = file.metadata().await?.modified()?;
+        let secs = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        Ok(Some((len, secs)))
+    }
+
     /// Delete the account's backup. Returns whether one existed.
     pub async fn delete(&self, account: Uuid) -> std::io::Result<bool> {
         match tokio::fs::remove_file(self.path(account)).await {

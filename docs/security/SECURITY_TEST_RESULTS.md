@@ -257,3 +257,10 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `src/discovery_api.rs` unit test: names lower-cased and checked against the username rule (path traversal, wildcards, non-ASCII refused) | pass |
 | Full server suite, clippy `-D warnings`, fmt | pass |
 | Not covered | sign-up farms (bounded by per-IP rate limit and passkey sign-up only), optional phone discovery (no phone numbers are stored) |
+
+## v2 — Phase 3 data export, 2026-12-01
+| Check | Result |
+|---|---|
+| SQL `db/tests/0015_data_export_test.sql` EX01–EX08: `auth_svc` exports an account; account, passkey, both devices and both sessions listed; identity key, passkey id and profile ciphertext exported byte for byte; prekey and queued-message counts, push platform, access key presence, lookup quota and security events present; no push token, access-token hash, access-key hash or envelope content in the document; nothing of another account; an unknown account exports nothing; `keys_svc` and `delivery_svc` cannot export | **8 passed** (290 SQL tests in total) |
+| Spike `s13_account_export_holds_what_the_server_stores_and_no_secrets` (real server, PostgreSQL 16): no token 401; after real prekey upload, push registration, a message from Bob and a backup upload, the export lists the device with 4 one-time prekeys, 1 queued message, the FCM platform, the exact identity key, one session and the backup's 1005 bytes; it contains no push token, message text, sealed payload, access token, or Bob's account or device id | **1 passed** (34 spike tests in total) |
+| Full server suite, clippy `-D warnings`, fmt | pass |
