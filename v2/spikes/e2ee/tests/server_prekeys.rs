@@ -2271,15 +2271,16 @@ async fn s09_content_free_push_end_to_end() {
 
         // Nothing about the message reaches Google or Apple.
         let everything = format!("{:?} {:?}", l.fcm, l.apns);
-        for leak in [
-            "SECRET".to_owned(),
-            secret_payload.clone(),
-            alice.account.to_string(),
-            bob.account.to_string(),
-            carol.account.to_string(),
-            alice.device.to_string(),
+        // The assertion names only which item leaked, never its value.
+        for (what, leak) in [
+            ("the word SECRET", "SECRET".to_owned()),
+            ("the sealed payload", secret_payload.clone()),
+            ("Alice's account id", alice.account.to_string()),
+            ("Bob's account id", bob.account.to_string()),
+            ("Carol's account id", carol.account.to_string()),
+            ("Alice's device id", alice.device.to_string()),
         ] {
-            assert!(!everything.contains(&leak), "push leaks {leak}");
+            assert!(!everything.contains(&leak), "push leaks {what}");
         }
         assert_eq!(l.token_exchanges, 1);
     }
