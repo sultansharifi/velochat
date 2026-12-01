@@ -7,8 +7,12 @@
 //!   this device, valid 24 hours
 //!
 //! All routes need a bearer access token. Every key is base64url (no
-//! padding). Prekey signatures are verified by the fetching client, which
-//! refuses a bundle not signed by the identity key it expects.
+//! padding). On upload the server checks that each public key parses and
+//! that every signed prekey is signed by the uploading device's identity
+//! key, so a buggy or malicious client cannot publish keys that break
+//! session setup for others. The fetching client still verifies the
+//! signatures itself and refuses a bundle not signed by the identity key it
+//! expects: the server is not trusted for this.
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
@@ -17,6 +21,7 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use libsignal_protocol::{kem, IdentityKey, PublicKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -152,6 +157,25 @@ async fn upload(
             .map(signed)
             .collect::<Result<_, _>>()?,
     };
+    if u.signed_prekey.is_some()
+        || u.kyber_last_resort.is_some()
+        || !u.one_time.is_empty()
+        || !u.kyber_one_time.is_empty()
+    {
+        let identity = store
+            .sender_identity(p.device_id)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "identity lookup failed");
+                ApiError::Internal
+            })?
+            .ok_or(ApiError::Unauthorized)?
+            .2;
+        if !keys_are_valid(&identity, &u) {
+            tracing::warn!("prekey upload with an invalid key or signature");
+            return Err(ApiError::BadRequest);
+        }
+    }
     store.upload(p.device_id, &u).await.map_err(|e| match e {
         UploadError::DeviceInactive => ApiError::Unauthorized,
         UploadError::DuplicateKeyId => ApiError::DuplicateKeyId,
@@ -162,6 +186,31 @@ async fn upload(
         }
     })?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Every public key parses, and every signed key is signed by `identity`
+/// (the device's libsignal identity key, as stored at enrolment) over the
+/// key's serialized form, exactly as libsignal checks it in
+/// `process_prekey_bundle`.
+fn keys_are_valid(identity: &[u8], u: &Upload) -> bool {
+    let Ok(identity) = IdentityKey::decode(identity) else {
+        return false;
+    };
+    let signed_by_identity = |k: &SignedKey| {
+        identity
+            .public_key()
+            .verify_signature(&k.public_key, &k.signature)
+    };
+    let ec_ok = |k: &[u8]| PublicKey::deserialize(k).is_ok();
+    let kem_ok = |k: &[u8]| kem::PublicKey::deserialize(k).is_ok();
+    u.signed_prekey
+        .iter()
+        .all(|k| ec_ok(&k.public_key) && signed_by_identity(k))
+        && u.kyber_last_resort
+            .iter()
+            .chain(u.kyber_one_time.iter())
+            .all(|k| kem_ok(&k.public_key) && signed_by_identity(k))
+        && u.one_time.iter().all(|k| ec_ok(&k.public_key))
 }
 
 async fn count(
@@ -250,4 +299,108 @@ async fn sender_certificate(
         certificate: enc(&cert),
         expires_at,
     }))
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::keys::OneTimeKey;
+    use libsignal_protocol::{IdentityKeyPair, KeyPair};
+    use rand::TryRngCore as _;
+
+    fn upload(ik: &IdentityKeyPair) -> Upload {
+        let mut r = rand::rngs::OsRng.unwrap_err();
+        let mut sign = |pk: Vec<u8>, id: i32| {
+            let signature = ik
+                .private_key()
+                .calculate_signature(&pk, &mut r)
+                .expect("sig")
+                .to_vec();
+            SignedKey {
+                key_id: id,
+                public_key: pk,
+                signature,
+            }
+        };
+        let spk = KeyPair::generate(&mut rand::rngs::OsRng.unwrap_err());
+        let kyber = || {
+            kem::KeyPair::generate(kem::KeyType::Kyber1024, &mut rand::rngs::OsRng.unwrap_err())
+                .public_key
+                .serialize()
+                .to_vec()
+        };
+        Upload {
+            signed_prekey: Some(sign(spk.public_key.serialize().to_vec(), 1)),
+            kyber_last_resort: Some(sign(kyber(), 2)),
+            one_time: vec![OneTimeKey {
+                key_id: 3,
+                public_key: KeyPair::generate(&mut rand::rngs::OsRng.unwrap_err())
+                    .public_key
+                    .serialize()
+                    .to_vec(),
+            }],
+            kyber_one_time: vec![sign(kyber(), 4)],
+        }
+    }
+
+    fn identity() -> IdentityKeyPair {
+        IdentityKeyPair::generate(&mut rand::rngs::OsRng.unwrap_err())
+    }
+
+    #[test]
+    fn keys_signed_by_the_device_identity_are_accepted() {
+        let ik = identity();
+        assert!(keys_are_valid(&ik.identity_key().serialize(), &upload(&ik)));
+    }
+
+    #[test]
+    fn keys_signed_by_another_identity_are_rejected() {
+        let (ik, other) = (identity(), identity());
+        let u = upload(&other);
+        assert!(!keys_are_valid(&ik.identity_key().serialize(), &u));
+
+        // Only one bad signature, in each position.
+        let good = || upload(&ik);
+        let id = ik.identity_key().serialize();
+        let mut u = good();
+        u.signed_prekey.as_mut().expect("spk").signature =
+            upload(&other).signed_prekey.expect("spk").signature;
+        assert!(!keys_are_valid(&id, &u), "signed prekey");
+        let mut u = good();
+        u.kyber_last_resort.as_mut().expect("lr").signature[0] ^= 1;
+        assert!(!keys_are_valid(&id, &u), "kyber last resort");
+        let mut u = good();
+        u.kyber_one_time[0].signature[5] ^= 1;
+        assert!(!keys_are_valid(&id, &u), "kyber one-time");
+    }
+
+    #[test]
+    fn swapped_key_under_a_valid_signature_is_rejected() {
+        let ik = identity();
+        let id = ik.identity_key().serialize();
+        let mut u = upload(&ik);
+        u.signed_prekey.as_mut().expect("spk").public_key =
+            KeyPair::generate(&mut rand::rngs::OsRng.unwrap_err())
+                .public_key
+                .serialize()
+                .to_vec();
+        assert!(!keys_are_valid(&id, &u));
+    }
+
+    #[test]
+    fn malformed_keys_are_rejected() {
+        let ik = identity();
+        let id = ik.identity_key().serialize();
+        let mut u = upload(&ik);
+        u.one_time[0].public_key = vec![1u8; 33];
+        assert!(
+            !keys_are_valid(&id, &u),
+            "one-time key with a bad type byte"
+        );
+        let mut u = upload(&ik);
+        u.kyber_one_time[0].public_key.truncate(100);
+        assert!(!keys_are_valid(&id, &u), "short kyber key");
+        assert!(!keys_are_valid(&[0u8; 5], &upload(&ik)), "bad identity key");
+    }
 }
