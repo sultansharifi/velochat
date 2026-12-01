@@ -191,3 +191,10 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `node --test scripts/ice-policy.test.mjs`: with TURN the config is relay-only and contains no STUN URL; STUN-only config is unchanged; malformed input does not throw | **4 passed** |
 | Web app lint, typecheck, build | pass |
 | Caddy access log check | runs in CI only (the `edge` job); see the pull request |
+
+## v2 — Phase 2 message history in the client store, 2026-12-01
+| Check | Result |
+|---|---|
+| `v2/crates/client-store` `cargo test --locked`: h01 history survives restart, newest first, keyset paging including equal timestamps, conversations kept apart. h02 a duplicate delivery does not overwrite the first copy; bodies over 64 KiB refused; Debug output hides body and sender. h03 a disappearing message is not returned after its time even before purge; one that expired while the app was closed is deleted on open; `next_expiry` and `purge_expired`. h04 delete one message and a whole conversation, across restart. h05 the test decrypts every SQLCipher page with the key (control: the messages are found, and not in the raw file); after delete, purge and checkpoint, the deleted and expired text is in no page, free pages included. Mutation check: with `secure_delete` off, h05 fails | **5 passed** (13 store tests in total) |
+| clippy `-D warnings`, cargo-deny | clean |
+| Not yet covered | attachments, encrypted backup with the recovery key, Android/iOS keystore bindings |
