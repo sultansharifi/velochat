@@ -402,7 +402,11 @@ async fn n05_username_lookup() {
         .expect("lookup");
     assert_eq!(found, Some(bob.account));
     assert_eq!(
-        alice.client.lookup_username("nobody_here").await.expect("miss"),
+        alice
+            .client
+            .lookup_username("nobody_here")
+            .await
+            .expect("miss"),
         None
     );
     // Malformed names never leave the device.
