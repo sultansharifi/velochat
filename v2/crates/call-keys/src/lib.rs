@@ -26,6 +26,14 @@
 //! A removed member does not get the next epoch's exporter secret, so it
 //! may still reach the room but cannot decrypt any frame sent after the
 //! commit.
+//!
+//! A voice room is a long-lived group call with audio only, and a screen
+//! share is one more track under the same frame key. A member added while
+//! the room is open cannot derive the starting epoch's root, so a member
+//! sends the room's join secret in an MLS application message of the new
+//! epoch (the server sees that secret anyway); the newcomer derives the
+//! frame key of the current epoch, which gives no access to frames sent
+//! before it joined (spike `g11`).
 
 use hkdf::Hkdf;
 use sha2::Sha256;

@@ -14,7 +14,7 @@ No requirement is "Implemented" or "Verified" yet. Standards references are chap
 | SR-C05 | Envelope version/suite fields; no downgrade below highest seen | ASVS V11 | 2 | Downgrade tests | Designed |
 | SR-C06 | CSPRNG only (OS RNG via library); lint bans non-CSPRNG in crypto paths | ASVS V11 | 1 | CI rule | Designed |
 | SR-C07 | Attachments encrypted client-side AES-256-GCM, digest verified before decode | ASVS V11/V5 | 2 | Tests | Designed |
-| SR-C08 | Calls use frame-level E2EE; SFU never receives keys | ASVS V11 | 4 | Packet capture on SFU shows ciphertext frames | **Implemented (key schedule + LiveKit E2EE):** frame keys from MLS exporter / 1:1 offer via `crates/call-keys`, never sent to server or SFU; browser test through a real LiveKit shows a participant in the room without the key decodes 0 frames. SFU packet capture still open |
+| SR-C08 | Calls use frame-level E2EE; SFU never receives keys | ASVS V11 | 4 | Packet capture on SFU shows ciphertext frames | **Implemented (key schedule + LiveKit E2EE):** frame keys from MLS exporter / 1:1 offer via `crates/call-keys`, never sent to server or SFU; browser test through a real LiveKit: camera, microphone and screen share; a participant with the wrong key and one with no E2EE (what the SFU forwards) get no picture and no tone, while an unencrypted control does. Packet capture on a production SFU host still open |
 | SR-C09 | Backups encrypted with 256-bit user recovery key; server cannot decrypt | ASVS V11 | 3 | Restore test without key fails | Client and server storage implemented and tested (b01–b05, s10) |
 | **Keys** |||||
 | SR-K01 | Device private keys non-exportable where OS supports; local DB key wrapped by keystore | MASVS-STORAGE | 2 | MASTG tests | Designed |

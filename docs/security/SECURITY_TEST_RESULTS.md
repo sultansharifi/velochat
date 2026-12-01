@@ -315,3 +315,11 @@ See [IP_METADATA.md](IP_METADATA.md).
 | `tests/http.rs`: channel and moderation routes answer 503 without a database | pass (17 http tests) |
 | Full server suite (with `--include-ignored`), clippy `-D warnings`, fmt | pass |
 | Not covered | communities (groups of channels) and voice rooms; appeals for moderation decisions; media in channel posts; the app's own "not end-to-end encrypted" label |
+
+## v2 — Phase 4 voice rooms, screen sharing and the SFU's view, 2026-12-01
+| Check | Result |
+|---|---|
+| `tests/calls-e2ee/run.sh`, encrypted room in a **real LiveKit 1.13.11**: Alice publishes camera, microphone and a screen share under the call's frame key. Bob (same key) decoded about 210–260 camera and 140–160 screen frames whose average picture matches the unencrypted control within 0.5 grey levels (of 255), and 50–70 % of the audio he heard sat at the test tone, with 0 encryption errors. Eve (valid join token, other key) received the same media (about 0.5 MB camera, 0.9 MB screen, 0.08 MB audio) and decoded **0 frames**, heard silence, 18 encryption errors. Sam joined with **no E2EE at all**, which is what the SFU forwards: he received the same bytes, decoded 0–3 camera frames out of about 230 and those differ from the real picture by about 80 grey levels (noise), and what Opus made of the audio is noise with 4–8 % of its power near the tone (the control: 50–70 %) | **pass, 3 of 3 local runs** (runs in CI, `rust` job) |
+| Same run, control room without E2EE: a participant without E2EE decoded camera and screen and heard the tone, so the zeros above come from the encryption and not from the measurement | pass |
+| Spike `g11_late_joiner_finds_the_room_but_not_earlier_frame_keys` (OpenMLS): Dave, added while the room is open, gets the room's join secret from an application message in the new epoch, derives the same frame key as Alice and Bob, and that key differs from the one used before he joined | **1 passed** (11 MLS spike tests) |
+| Not covered | packet capture on a production SFU host; removing a member's connection from a running room; mobile clients; voice-room UI |
