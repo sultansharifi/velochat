@@ -56,7 +56,7 @@ because SQLCipher needs OpenSSL (built from source), which the server's
 policy bans; `deny.toml` allows `openssl-sys` only through `libsqlite3-sys`.
 
 Not yet covered: keystore bindings for Android/iOS, uploading the backup
-(server storage comes next), and atomic multi-store
+(the server side is `PUT/GET/DELETE /v1/backup`), and atomic multi-store
 writes (a crash between libsignal's separate store calls can lose the
 latest ratchet step, as in libsignal's own stores).
 

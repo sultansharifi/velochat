@@ -50,6 +50,18 @@
 		}
 	}
 
+	# Encrypted backups, one per account (MAX_BACKUP is 64 MiB).
+	@backup path /v1/backup
+	handle @backup {
+		request_body {
+			max_size 67108864
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			header_up X-Forwarded-For {remote_host}
+			header_up -X-Real-IP
+		}
+	}
+
 	# Only the API surface is exposed; everything else is 404 at the edge.
 	@api path /v1/* /healthz
 	handle @api {
