@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, MatchedPath, Request, State};
 use axum::http::{header, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -145,6 +145,14 @@ async fn healthz() -> Json<Health> {
 
 async fn not_found() -> ApiError {
     ApiError::NotFound
+}
+
+/// Put the matched route template (never the raw path) on the request span.
+async fn record_route(req: Request, next: Next) -> Response {
+    if let Some(p) = req.extensions().get::<MatchedPath>() {
+        tracing::Span::current().record("route", p.as_str());
+    }
+    next.run(req).await
 }
 
 async fn rate_limit(State(state): State<AppState>, req: Request, next: Next) -> Response {
@@ -291,6 +299,8 @@ pub fn router(state: AppState) -> Router {
                     cfg.attachment_timeout,
                 )),
         )
+        // Runs after routing, so the matched route template is known.
+        .route_layer(middleware::from_fn(record_route))
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit));
 
     for (name, value) in security_headers() {
@@ -300,8 +310,11 @@ pub fn router(state: AppState) -> Router {
 
     app.layer(middleware::from_fn(normalize_errors))
         .layer(
-            // Log method, path (no query string), status and latency only.
-            // Bodies, headers and query strings are never logged.
+            // Log method, route template, status and latency only. The raw
+            // path is never logged: it can name accounts, groups, usernames
+            // or channels (`/v1/username/{name}`, `/v1/groups/{group_id}/..`),
+            // which is metadata the server should not keep. Bodies, headers
+            // and query strings are never logged either.
             TraceLayer::new_for_http().make_span_with(|req: &Request<Body>| {
                 let id = req
                     .headers()
@@ -309,7 +322,7 @@ pub fn router(state: AppState) -> Router {
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("-")
                     .to_owned();
-                tracing::info_span!("request", method = %req.method(), path = %req.uri().path(), request_id = %id)
+                tracing::info_span!("request", method = %req.method(), route = tracing::field::Empty, request_id = %id)
             }),
         )
         .layer(PropagateRequestIdLayer::new(x_request_id.clone()))

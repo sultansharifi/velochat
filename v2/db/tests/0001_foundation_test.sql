@@ -74,8 +74,10 @@ select t.expect('D05 envelopes cannot be modified in place',
   t.try('delivery_svc', $q$update delivery.envelopes set payload = '\x00'$q$), '42501');
 select t.expect('D06 ops_readonly cannot read ciphertext',
   t.try('ops_readonly', 'select payload from delivery.envelopes'), '42501');
-select t.expect('D07 ops_readonly can read queue metadata',
-  t.try('ops_readonly', 'select id, recipient_dev, expires_at from delivery.envelopes'), 'ok');
+select t.expect('D07 ops_readonly reads queue totals only, no per-envelope metadata (0018)',
+  t.try('ops_readonly', 'select id, recipient_dev, expires_at from delivery.envelopes')
+  || t.try('ops_readonly', 'select queued, devices_waiting, oldest_age_secs, expired_not_swept from delivery.queue_stats'),
+  '42501ok');
 select t.expect('D08 table has no sender or preview column',
   (select string_agg(column_name::text, ',' order by column_name) from information_schema.columns
    where table_schema = 'delivery' and table_name = 'envelopes'),
