@@ -43,7 +43,7 @@ No requirement is "Implemented" or "Verified" yet. Standards references are chap
 | SR-V01 | No plaintext content, previews, or sender of 1:1 messages stored server-side | GDPR Art. 5(1)(c) | 1–2 | DB-dump exercise | Designed |
 | SR-V02 | Undelivered envelopes expire after 30 days | — | 1 | Purge job test | Designed |
 | SR-V03 | Logs: allow-list fields, no content/tokens/codes/keys, IP truncated, ≤ 14-day retention | ASVS V16 | 1 | Log review test | Designed |
-| SR-V04 | Phone/email never shown to non-contacts; username-first discovery | — | 3 | Tests | Designed |
+| SR-V04 | Phone/email never shown to non-contacts; username-first discovery | — | 3 | Tests | Username discovery implemented and tested (UL01–UL13, s12); no phone/email stored |
 | SR-V05 | Push payloads content-free | MASVS-PRIVACY | 2 | Payload inspection | Designed |
 | SR-V06 | Account deletion + data export | GDPR Art. 15/17 | 3 | Tests | Deletion implemented and tested (AD01–AD14, s11); export pending |
 | **Storage** |||||

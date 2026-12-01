@@ -43,6 +43,15 @@ impl CeremonyKind {
     }
 }
 
+/// Result of a username lookup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lookup {
+    Found(Uuid),
+    NotFound,
+    /// The requester's hourly or daily lookup quota is used up.
+    Limited,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SignUpError {
     #[error("username already taken")]
@@ -157,6 +166,28 @@ impl SessionStore {
             creds.push(r.try_get::<Value, _>(1)?);
         }
         Ok((account, creds))
+    }
+
+    /// Resolve an exact username for `requester`, counting against its
+    /// lookup quota. `Ok(None)` if no such active account.
+    pub async fn lookup_username(
+        &self,
+        requester: Uuid,
+        username: &str,
+    ) -> Result<Lookup, StoreError> {
+        let res = sqlx::query("select identity.lookup_username($1, $2)")
+            .bind(requester)
+            .bind(username)
+            .fetch_one(self.pool())
+            .await;
+        match res {
+            Ok(row) => Ok(match row.try_get::<Option<Uuid>, _>(0)? {
+                Some(id) => Lookup::Found(id),
+                None => Lookup::NotFound,
+            }),
+            Err(e) if db_code(&e).as_deref() == Some("VL429") => Ok(Lookup::Limited),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Stored passkeys of an active account, by id (for account deletion).

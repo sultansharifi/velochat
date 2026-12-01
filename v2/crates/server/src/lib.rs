@@ -15,6 +15,7 @@ pub mod client_ip;
 pub mod config;
 pub mod delivery;
 pub mod delivery_api;
+pub mod discovery_api;
 pub mod error;
 pub mod keys;
 pub mod keys_api;
