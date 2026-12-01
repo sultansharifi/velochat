@@ -38,10 +38,10 @@ async fn logs_name_the_route_not_the_identifiers_in_the_path() {
 
     let app = router(AppState::with_sessions(Config::default(), None));
     for path in [
-        "/v1/username/secret_name_7",
+        "/v1/username/probe_name_7",
         "/v1/keys/bundles/0b9a4c7e-5f31-4d8e-9a2b-7c1d3e5f6a70",
         "/v1/channels/hidden_channel/posts",
-        "/v1/no-such-route/also_secret_9",
+        "/v1/no-such-route/also_probe_9",
     ] {
         let mut r = Request::builder().uri(path).body(Body::empty()).unwrap();
         r.extensions_mut()
@@ -53,13 +53,15 @@ async fn logs_name_the_route_not_the_identifiers_in_the_path() {
         logs.contains("/v1/username/{name}"),
         "route missing: {logs}"
     );
-    assert!(logs.contains("/v1/keys/bundles/{account_id}"), "{logs}");
-    for secret in [
-        "secret_name_7",
-        "0b9a4c7e",
-        "hidden_channel",
-        "also_secret_9",
-    ] {
-        assert!(!logs.contains(secret), "log contains {secret}: {logs}");
+    assert!(
+        logs.contains("/v1/keys/bundles/{account_id}"),
+        "route template missing"
+    );
+    // Identifiers that were in the paths; none may reach the log.
+    for ident in ["probe_name_7", "0b9a4c7e", "hidden_channel", "also_probe_9"] {
+        assert!(
+            !logs.contains(ident),
+            "the log names path identifier {ident}"
+        );
     }
 }
