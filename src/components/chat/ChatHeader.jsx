@@ -1,4 +1,7 @@
-import { ArrowLeft, Phone, MoreVertical, Search, Video } from 'lucide-react';
+import { ArrowLeft, Phone, MoreVertical, Search, Video, UserPlus } from 'lucide-react';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { MediaImg } from '@/lib/media';
 
 const avatarColors = [
@@ -18,7 +21,7 @@ function getInitials(name) {
   return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
 }
 
-export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall }) {
+export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall, onAddMember }) {
   const isGroup = conversation?.is_group;
   const otherName = isGroup
     ? (conversation.group_name || 'Group')
@@ -26,6 +29,8 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
         conversation.participant_emails?.[i] !== currentUserEmail
       ) || conversation?.participant_names?.[0] || 'Unknown');
   const memberCount = isGroup ? conversation?.participant_emails?.length : null;
+  const isAdmin = isGroup && !!currentUserEmail &&
+    conversation?.group_admin_email?.toLowerCase() === currentUserEmail.toLowerCase();
 
   return (
     <div className="h-14 px-2 flex items-center gap-2 bg-card border-b border-border flex-shrink-0">
@@ -66,9 +71,25 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
         <button onClick={onVideoCall} aria-label="Video call" className="p-2 rounded-full hover:bg-secondary transition-colors">
           <Video className="w-5 h-5 text-muted-foreground" />
         </button>
-        <button aria-label="More options" className="p-2 rounded-full hover:bg-secondary transition-colors">
-          <MoreVertical className="w-5 h-5 text-muted-foreground" />
-        </button>
+        {isAdmin && onAddMember ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button aria-label="More options" className="p-2 rounded-full hover:bg-secondary transition-colors">
+                <MoreVertical className="w-5 h-5 text-muted-foreground" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={onAddMember}>
+                <UserPlus className="w-4 h-4 mr-2" />
+                Add member
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <button aria-label="More options" className="p-2 rounded-full hover:bg-secondary transition-colors">
+            <MoreVertical className="w-5 h-5 text-muted-foreground" />
+          </button>
+        )}
       </div>
     </div>
   );

@@ -110,6 +110,44 @@ do $$ begin
 end $$;
 rollback;
 
+\echo '--- P10 group admin adds a member; others cannot; the new member reads the group'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+do $$ begin
+  begin
+    perform public.add_group_member('11111111-1111-1111-1111-111111111111', 'carol@example.test');
+    raise notice 'FAIL P10 non-admin added a member';
+  exception when insufficient_privilege then raise notice 'OK P10 non-admin refused';
+  end;
+end $$;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+do $$ begin
+  begin
+    perform public.add_group_member('22222222-2222-2222-2222-222222222222', 'carol@example.test');
+    raise notice 'FAIL P10 member added to a 1:1 chat';
+  exception when insufficient_privilege then raise notice 'OK P10 1:1 chat refused';
+  end;
+  begin
+    perform public.add_group_member('11111111-1111-1111-1111-111111111111', 'nobody@example.test');
+    raise notice 'FAIL P10 unknown address added';
+  exception when no_data_found then raise notice 'OK P10 unknown address refused';
+  end;
+  begin
+    perform public.add_group_member('11111111-1111-1111-1111-111111111111', 'Bob@Example.test');
+    raise notice 'FAIL P10 existing member added twice';
+  exception when unique_violation then raise notice 'OK P10 existing member refused';
+  end;
+end $$;
+select public.add_group_member('11111111-1111-1111-1111-111111111111', ' Carol@Example.test ');
+select 'OK P10 members=' || array_to_string(participant_emails, ',') || ' names=' || array_to_string(participant_names, ',')
+  from public.conversations where id = '11111111-1111-1111-1111-111111111111';
+select 'OK P10 notice=' || content from public.messages
+  where conversation_id = '11111111-1111-1111-1111-111111111111' and content like '%added%';
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","email":"carol@example.test"}';
+select 'OK P10 carol sees group=' || count(*) from public.conversations where id = '11111111-1111-1111-1111-111111111111';
+rollback;
+
 \echo '--- P08 contact can read a chat partner''s upload; owner reads own'
 begin;
 reset role;
