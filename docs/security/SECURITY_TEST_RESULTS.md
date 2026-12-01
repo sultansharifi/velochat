@@ -223,6 +223,7 @@ See [IP_METADATA.md](IP_METADATA.md).
 | Spike `s09_content_free_push_end_to_end` (real server, PostgreSQL 16, local fake Google OAuth/FCM/APNs; RSA and P-256 keys generated fresh by `openssl` at test time, never committed): registration rules (401, 400 for bad FCM and APNs tokens); a message to Bob wakes his Android device and one to Carol her iOS device; the FCM request carries the OAuth token obtained with a service-account JWT that verifies with the public key (issuer, scope, audience); the APNs request has topic, `alert` type and an ES256 JWT that verifies with the public key (key id, team id); bodies are exactly the constant payloads; **no ciphertext, account id or device id appears in anything sent to Google or Apple**; the OAuth token is reused; a token FCM reports unregistered is dropped; `DELETE /v1/push` stops wake-ups | **1 passed** (all 30 spike tests pass) |
 | clippy `-D warnings`, fmt, cargo-deny (adds reqwest 0.12 with rustls and jsonwebtoken 9 on ring; no OpenSSL) | clean |
 | Not tested | real Google/Apple endpoints (needs the owner's accounts: `PUSH_SETUP.md`); per-device push rate limit |
+
 ## v2 — Phase 3 encrypted backups (client), 2026-12-01
 | Check | Result |
 |---|---|
