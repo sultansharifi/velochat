@@ -167,3 +167,51 @@ set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","e
 select public.set_app_password('correct-horse');
 select 'OK P09 correct=' || public.verify_app_password('correct-horse') || ' wrong=' || public.verify_app_password('nope');
 rollback;
+
+\echo '--- P10 message ticks: sent -> delivered -> read, only by recipients'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+insert into public.messages (id, conversation_id, sender_email, sender_name, content, read_by, delivered_to)
+  values ('55555555-5555-5555-5555-555555555555', '22222222-2222-2222-2222-222222222222',
+          'alice@example.test', 'Alice', 'tick test', array['alice@example.test','bob@example.test'], array['bob@example.test']);
+select 'OK P10 sent read_by=' || array_to_string(read_by, ',') || ' delivered=' || cardinality(delivered_to)
+  from public.messages where id = '55555555-5555-5555-5555-555555555555';
+select public.mark_messages_delivered() >= 0;
+select 'OK P10 sender_marks_nothing delivered=' || cardinality(delivered_to)
+  from public.messages where id = '55555555-5555-5555-5555-555555555555';
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+select public.mark_messages_delivered() >= 1;
+select 'OK P10 delivered=' || array_to_string(delivered_to, ',') || ' read_by=' || array_to_string(read_by, ',')
+  from public.messages where id = '55555555-5555-5555-5555-555555555555';
+select public.mark_conversation_read('22222222-2222-2222-2222-222222222222') >= 1;
+select 'OK P10 read_by=' || array_to_string(read_by, ',')
+  from public.messages where id = '55555555-5555-5555-5555-555555555555';
+rollback;
+
+\echo '--- P11 reply to a message in the same chat'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+insert into public.messages (conversation_id, sender_email, sender_name, content, reply_to_id)
+  values ('22222222-2222-2222-2222-222222222222', 'bob@example.test', 'Bob', 'reply!',
+          '44444444-4444-4444-4444-444444444444');
+select 'OK P11 reply_to=' || reply_to_id from public.messages where content = 'reply!';
+rollback;
+
+\echo '--- P12 member pins and unpins; 4th pin drops the oldest'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+insert into public.messages (id, conversation_id, sender_email, content) values
+  ('66666666-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', 'bob@example.test', 'p1'),
+  ('66666666-0000-0000-0000-000000000002', '22222222-2222-2222-2222-222222222222', 'bob@example.test', 'p2'),
+  ('66666666-0000-0000-0000-000000000003', '22222222-2222-2222-2222-222222222222', 'bob@example.test', 'p3');
+select cardinality(public.set_message_pinned('22222222-2222-2222-2222-222222222222', '44444444-4444-4444-4444-444444444444', true));
+select cardinality(public.set_message_pinned('22222222-2222-2222-2222-222222222222', '66666666-0000-0000-0000-000000000001', true));
+select cardinality(public.set_message_pinned('22222222-2222-2222-2222-222222222222', '66666666-0000-0000-0000-000000000002', true));
+select cardinality(public.set_message_pinned('22222222-2222-2222-2222-222222222222', '66666666-0000-0000-0000-000000000003', true));
+select 'OK P12 pins=' || cardinality(pinned_message_ids) || ' oldest_dropped=' || not ('44444444-4444-4444-4444-444444444444' = any(pinned_message_ids))
+  from public.conversations where id = '22222222-2222-2222-2222-222222222222';
+select 'OK P12 after_unpin=' || cardinality(public.set_message_pinned('22222222-2222-2222-2222-222222222222', '66666666-0000-0000-0000-000000000003', false));
+rollback;

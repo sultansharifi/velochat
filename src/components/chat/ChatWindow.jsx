@@ -6,6 +6,8 @@ import ChatHeader from './ChatHeader';
 import MessageBubble from './MessageBubble';
 import MessageInput from './MessageInput';
 import MediaPreview from './MediaPreview';
+import PinnedBar from './PinnedBar';
+import { messageStatus } from '@/lib/messageStatus';
 import AddMemberDialog from './AddMemberDialog';
 import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
@@ -38,13 +40,82 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     ? appStartCall({ type, contactName, contactEmail })
     : setActiveCall(type));
   const [showVoiceRecorder, setShowVoiceRecorder] = useState(false);
+  const [replyTo, setReplyTo] = useState(null);
+  const [pinnedIds, setPinnedIds] = useState(conversation?.pinned_message_ids || []);
+  const [pinIndex, setPinIndex] = useState(0);
+  const [highlightedId, setHighlightedId] = useState(null);
+  // Quoted or pinned messages that are older than the loaded page.
+  const [extraMessages, setExtraMessages] = useState({});
+  const requestedIds = useRef(new Set());
+  const markingRead = useRef(false);
+  const lastMessageId = useRef(null);
   const [showAddMember, setShowAddMember] = useState(false);
   const bottomRef = useRef(null);
   const pullY = useMotionValue(0);
+  const myEmail = currentUser?.email?.toLowerCase();
 
   useEffect(() => {
     loadMessages();
+    setReplyTo(null);
+    setPinIndex(0);
+    setExtraMessages({});
+    requestedIds.current = new Set();
+    lastMessageId.current = null;
   }, [conversationId]);
+
+  // Pins come with the conversation (realtime) and from the poll below.
+  const pinnedKey = (conversation?.pinned_message_ids || []).join(',');
+  useEffect(() => {
+    setPinnedIds(conversation?.pinned_message_ids || []);
+  }, [conversationId, pinnedKey]);
+
+  // Blue ticks: while this chat is on screen, tell the server I've read it.
+  useEffect(() => {
+    if (!conversationId || !myEmail) return;
+    const markRead = () => {
+      if (document.visibilityState !== 'visible' || markingRead.current) return;
+      const unread = messages.some(m =>
+        !String(m.id).startsWith('temp-') &&
+        m.sender_email?.toLowerCase() !== myEmail &&
+        !(m.read_by || []).some(e => e?.toLowerCase() === myEmail)
+      );
+      if (!unread) return;
+      markingRead.current = true;
+      client.chat.markRead(conversationId)
+        .catch(() => {})
+        .finally(() => { markingRead.current = false; });
+    };
+    markRead();
+    document.addEventListener('visibilitychange', markRead);
+    window.addEventListener('focus', markRead);
+    return () => {
+      document.removeEventListener('visibilitychange', markRead);
+      window.removeEventListener('focus', markRead);
+    };
+  }, [conversationId, myEmail, messages]);
+
+  // Load quoted / pinned messages that aren't in the loaded page.
+  useEffect(() => {
+    if (!conversationId) return;
+    const have = new Set(messages.map(m => m.id));
+    const wanted = [
+      ...messages.map(m => m.reply_to_id).filter(Boolean),
+      ...pinnedIds,
+    ].filter(id => !have.has(id) && !requestedIds.current.has(id));
+    if (wanted.length === 0) return;
+    const ids = [...new Set(wanted)];
+    ids.forEach(id => requestedIds.current.add(id));
+    client.entities.Message.filter({ id: ids })
+      .then(rows => {
+        setExtraMessages(prev => {
+          const next = { ...prev };
+          rows.forEach(r => { next[r.id] = r; });
+          ids.forEach(id => { if (!next[id]) next[id] = null; });
+          return next;
+        });
+      })
+      .catch(() => ids.forEach(id => requestedIds.current.delete(id)));
+  }, [conversationId, messages, pinnedIds]);
 
   // Subscribe to real-time message updates
   useEffect(() => {
@@ -81,8 +152,15 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     return unsubscribe;
   }, [conversationId]);
 
+  // Scroll down only when a new message arrives, not on every status
+  // update, so reading older messages or jumping to a pin isn't undone.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const last = messages[messages.length - 1];
+    const key = last ? `${messages.length}:${last.id}` : null;
+    if (key && key !== lastMessageId.current) {
+      bottomRef.current?.scrollIntoView({ behavior: lastMessageId.current ? 'smooth' : 'auto' });
+    }
+    lastMessageId.current = key;
   }, [messages]);
 
   // Fallback so messages arrive without a manual refresh even when the
@@ -98,6 +176,9 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         .then((fetched) => {
           setMessages((prev) => mergeMessages(prev, fetched));
         })
+        .catch(() => {});
+      client.entities.Conversation.get(conversationId)
+        .then((c) => setPinnedIds(c?.pinned_message_ids || []))
         .catch(() => {});
     };
 
@@ -127,6 +208,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     if (sending) return;
     setSending(true);
     const tempId = `temp-${Date.now()}-${Math.random()}`;
+    const replyToId = takeReply();
     const optimistic = {
       id: tempId,
       conversation_id: conversationId,
@@ -135,18 +217,28 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       content,
       message_type: 'text',
       read_by: [currentUser.email],
+      reply_to_id: replyToId,
       created_date: new Date().toISOString(),
     };
     setMessages(prev => [...prev, optimistic]);
 
-    const msg = await client.entities.Message.create({
-      conversation_id: conversationId,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content,
-      message_type: 'text',
-      read_by: [currentUser.email],
-    });
+    let msg;
+    try {
+      msg = await client.entities.Message.create({
+        conversation_id: conversationId,
+        sender_email: currentUser.email,
+        sender_name: currentUser.full_name || currentUser.email,
+        content,
+        message_type: 'text',
+        read_by: [currentUser.email],
+        ...(replyToId ? { reply_to_id: replyToId } : {}),
+      });
+    } catch (err) {
+      console.error('[chat] send failed', err);
+      setMessages(prev => prev.filter(m => m.id !== tempId));
+      setSending(false);
+      return;
+    }
 
     // Replace temp with real message (subscription may also do this, but ensure it's replaced)
     setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
@@ -172,6 +264,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       message_type: isVideo ? 'video' : 'image',
       file_url,
       read_by: [currentUser.email],
+      ...replyField(),
     });
     setMessages(prev => [...prev, msg]);
     await client.entities.Conversation.update(conversationId, {
@@ -193,6 +286,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       message_type: 'audio',
       file_url,
       read_by: [currentUser.email],
+      ...replyField(),
     });
     setMessages(prev => [...prev, msg]);
     await client.entities.Conversation.update(conversationId, {
@@ -201,6 +295,43 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       last_sender_email: currentUser.email,
     });
     setShowVoiceRecorder(false);
+  };
+
+  // Only sent when replying, so sending still works before the database
+  // migration has been applied.
+  function replyField() {
+    const id = takeReply();
+    return id ? { reply_to_id: id } : {};
+  }
+
+  // Returns the id being replied to and closes the reply bar.
+  function takeReply() {
+    const id = replyTo && !String(replyTo.id).startsWith('temp-') ? replyTo.id : null;
+    setReplyTo(null);
+    return id;
+  }
+
+  const jumpTo = (id) => {
+    const el = document.getElementById(`msg-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedId(id);
+    setTimeout(() => setHighlightedId(h => (h === id ? null : h)), 1600);
+  };
+
+  const handleTogglePin = async (message, pin) => {
+    const before = pinnedIds;
+    setPinnedIds(pin
+      ? [message.id, ...before.filter(x => x !== message.id)].slice(0, 3)
+      : before.filter(x => x !== message.id));
+    setPinIndex(0);
+    try {
+      const ids = await client.chat.setPinned(conversationId, message.id, pin);
+      setPinnedIds(ids || []);
+    } catch (err) {
+      console.error('[chat] pin failed', err);
+      setPinnedIds(before);
+    }
   };
 
   const handlePullRefresh = async () => {
@@ -233,6 +364,11 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     );
   }
 
+  const messageById = { ...extraMessages };
+  messages.forEach(m => { messageById[m.id] = m; });
+  const isMine = (m) => m?.sender_email?.toLowerCase() === myEmail;
+  const replyLabel = replyTo ? (isMine(replyTo) ? 'You' : (replyTo.sender_name || replyTo.sender_email)) : '';
+
   // Group messages by date
   const groupedMessages = [];
   let lastDate = '';
@@ -254,6 +390,14 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         onVoiceCall={() => startCall('voice')}
         onVideoCall={() => startCall('video')}
         onAddMember={() => setShowAddMember(true)}
+      />
+
+      <PinnedBar
+        pins={pinnedIds.map(id => ({ id, message: messageById[id] || null }))}
+        index={pinIndex}
+        currentUserEmail={currentUser?.email}
+        onJump={(id, i) => { jumpTo(id); setPinIndex(i + 1); }}
+        onUnpin={(id) => handleTogglePin({ id }, false)}
       />
 
       <motion.div
@@ -290,11 +434,23 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
                   );
                 }
                 const msg = item.data;
+                const own = msg.sender_email === currentUser?.email;
+                const quoted = msg.reply_to_id ? messageById[msg.reply_to_id] : undefined;
                 return (
                   <MessageBubble
                     key={msg.id}
                     message={msg}
-                    isOwn={msg.sender_email === currentUser?.email}
+                    isOwn={own}
+                    status={own ? messageStatus(msg, conversation?.participant_emails) : undefined}
+                    senderLabel={conversation?.is_group && !own ? (msg.sender_name || msg.sender_email) : null}
+                    replyTo={quoted || null}
+                    replyToMissing={quoted === null}
+                    isOwnReplyTo={isMine(quoted)}
+                    isPinned={pinnedIds.includes(msg.id)}
+                    highlighted={highlightedId === msg.id}
+                    onReply={setReplyTo}
+                    onTogglePin={handleTogglePin}
+                    onQuoteClick={jumpTo}
                   />
                 );
               })}
@@ -322,6 +478,9 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
           onFileSelect={setPendingFile}
           onStartVoice={() => setShowVoiceRecorder(true)}
           disabled={sending}
+          replyTo={replyTo}
+          replyToLabel={replyLabel}
+          onCancelReply={() => setReplyTo(null)}
         />
       )}
 
