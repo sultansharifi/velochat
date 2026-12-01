@@ -5160,6 +5160,7 @@ dependencies = [
  "openmls_rust_crypto",
  "openmls_traits",
  "rand 0.9.5",
+ "ring",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",

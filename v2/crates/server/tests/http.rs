@@ -214,6 +214,8 @@ async fn passkey_routes_are_unavailable_without_configuration() {
         "/v1/register/finish",
         "/v1/login/start",
         "/v1/login/finish",
+        "/v1/account/delete/start",
+        "/v1/account/delete/finish",
     ] {
         let res = app_with(Config::default())
             .oneshot(req(

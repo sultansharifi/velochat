@@ -45,7 +45,7 @@ No requirement is "Implemented" or "Verified" yet. Standards references are chap
 | SR-V03 | Logs: allow-list fields, no content/tokens/codes/keys, IP truncated, ≤ 14-day retention | ASVS V16 | 1 | Log review test | Designed |
 | SR-V04 | Phone/email never shown to non-contacts; username-first discovery | — | 3 | Tests | Designed |
 | SR-V05 | Push payloads content-free | MASVS-PRIVACY | 2 | Payload inspection | Designed |
-| SR-V06 | Account deletion + data export | GDPR Art. 15/17 | 3 | Tests | Designed |
+| SR-V06 | Account deletion + data export | GDPR Art. 15/17 | 3 | Tests | Deletion implemented and tested (AD01–AD14, s11); export pending |
 | **Storage** |||||
 | SR-S01 | Private bucket, random IDs, signed URLs ≤ 5 min, quotas | ASVS V5 | 1 | External access test | Designed |
 | SR-S02 | Received files: real type detection, size limits, no auto-open, sandboxed decode, EXIF strip default | MASVS-PLATFORM | 2 | Malicious-file corpus | Designed |

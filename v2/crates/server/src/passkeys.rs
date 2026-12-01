@@ -29,6 +29,8 @@ pub struct Ceremony {
 pub enum CeremonyKind {
     Register,
     Login,
+    /// A fresh assertion before deleting the account.
+    Delete,
 }
 
 impl CeremonyKind {
@@ -36,6 +38,7 @@ impl CeremonyKind {
         match self {
             CeremonyKind::Register => "register",
             CeremonyKind::Login => "login",
+            CeremonyKind::Delete => "delete",
         }
     }
 }
@@ -63,7 +66,7 @@ impl SessionStore {
         kind: CeremonyKind,
         state: &Value,
         account: Uuid,
-        username: &str,
+        username: Option<&str>,
     ) -> Result<Uuid, StoreError> {
         let row = sqlx::query("select auth.create_ceremony($1, $2, $3, $4)")
             .bind(kind.as_str())
@@ -154,6 +157,33 @@ impl SessionStore {
             creds.push(r.try_get::<Value, _>(1)?);
         }
         Ok((account, creds))
+    }
+
+    /// Stored passkeys of an active account, by id (for account deletion).
+    pub async fn account_passkeys(&self, account: Uuid) -> Result<Vec<Value>, StoreError> {
+        let rows = sqlx::query("select credential from auth.account_passkeys($1)")
+            .bind(account)
+            .fetch_all(self.pool())
+            .await?;
+        rows.iter()
+            .map(|r| r.try_get::<Value, _>(0).map_err(StoreError::from))
+            .collect()
+    }
+
+    /// Delete the account and everything that names it, after a verified
+    /// assertion with `credential_id`. Returns `false` if the account is
+    /// gone or the credential is not one of its passkeys.
+    pub async fn delete_account(
+        &self,
+        account: Uuid,
+        credential_id: &[u8],
+    ) -> Result<bool, StoreError> {
+        let row = sqlx::query("select auth.delete_account($1, $2)")
+            .bind(account)
+            .bind(credential_id)
+            .fetch_one(self.pool())
+            .await?;
+        Ok(row.try_get(0)?)
     }
 
     /// Store the updated passkey and register a new device with a session.

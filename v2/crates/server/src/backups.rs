@@ -11,7 +11,7 @@
 //!
 //! A backup the client stops refreshing is deleted after the retention time
 //! (default 90 days) by an hourly sweep and on any read after that time.
-//! Account deletion (next) will delete the backup with the account.
+//! Deleting the account deletes its backup (`passkey_api.rs`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
