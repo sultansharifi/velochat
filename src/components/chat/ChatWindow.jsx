@@ -229,7 +229,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         content,
         message_type: 'text',
         read_by: [currentUser.email],
-        reply_to_id: replyToId,
+        ...(replyToId ? { reply_to_id: replyToId } : {}),
       });
     } catch (err) {
       console.error('[chat] send failed', err);
@@ -262,7 +262,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       message_type: isVideo ? 'video' : 'image',
       file_url,
       read_by: [currentUser.email],
-      reply_to_id: takeReply(),
+      ...replyField(),
     });
     setMessages(prev => [...prev, msg]);
     await client.entities.Conversation.update(conversationId, {
@@ -284,7 +284,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       message_type: 'audio',
       file_url,
       read_by: [currentUser.email],
-      reply_to_id: takeReply(),
+      ...replyField(),
     });
     setMessages(prev => [...prev, msg]);
     await client.entities.Conversation.update(conversationId, {
@@ -294,6 +294,13 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     });
     setShowVoiceRecorder(false);
   };
+
+  // Only sent when replying, so sending still works before the database
+  // migration has been applied.
+  function replyField() {
+    const id = takeReply();
+    return id ? { reply_to_id: id } : {};
+  }
 
   // Returns the id being replied to and closes the reply bar.
   function takeReply() {
