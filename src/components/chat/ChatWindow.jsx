@@ -9,6 +9,7 @@ import MediaPreview from './MediaPreview';
 import PinnedBar from './PinnedBar';
 import { messageStatus } from '@/lib/messageStatus';
 import AddMemberDialog from './AddMemberDialog';
+import GroupMembersDialog from './GroupMembersDialog';
 import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
@@ -50,6 +51,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const markingRead = useRef(false);
   const lastMessageId = useRef(null);
   const [showAddMember, setShowAddMember] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
   const bottomRef = useRef(null);
   const pullY = useMotionValue(0);
   const myEmail = currentUser?.email?.toLowerCase();
@@ -390,6 +392,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         onVoiceCall={() => startCall('voice')}
         onVideoCall={() => startCall('video')}
         onAddMember={() => setShowAddMember(true)}
+        onShowMembers={() => setShowMembers(true)}
       />
 
       <PinnedBar
@@ -498,6 +501,22 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
           onClose={() => setShowAddMember(false)}
           conversation={conversation}
           onAdded={loadMessages}
+        />
+      )}
+
+      {showMembers && (
+        <GroupMembersDialog
+          open={showMembers}
+          onClose={() => setShowMembers(false)}
+          conversation={conversation}
+          currentUserEmail={currentUser?.email}
+          onChanged={loadMessages}
+          onLeft={() => {
+            // A member who left can no longer read the group, so the server
+            // sends them no update; ask the chat list to reload instead.
+            window.dispatchEvent(new Event('velochat:conversations-changed'));
+            onBack?.();
+          }}
         />
       )}
 
