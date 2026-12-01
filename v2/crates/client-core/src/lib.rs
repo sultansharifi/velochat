@@ -190,6 +190,109 @@ fn account_of(sender: &str) -> Option<Uuid> {
     sender.split_once('.').and_then(|(a, _)| a.parse().ok())
 }
 
+/// A registration or sign-in waiting for the platform passkey. The app
+/// shows `options` to the authenticator (`navigator.credentials.create` or
+/// `.get` shape), then hands the answer to [`Enrolment::finish`]. Splitting
+/// the two lets the UI run the passkey prompt on its own thread.
+pub struct Enrolment {
+    client: net::Client,
+    server: ServerConfig,
+    trust_root: PublicKey,
+    identity: IdentityKeyPair,
+    registration_id: u32,
+    seed: Zeroizing<[u8; 32]>,
+    ceremony_id: Uuid,
+    new_account: bool,
+}
+
+impl std::fmt::Debug for Enrolment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Enrolment")
+            .field("new_account", &self.new_account)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Enrolment {
+    /// Start creating an account (`new_account`) or adding this device to an
+    /// existing one. Returns the WebAuthn options for the passkey prompt.
+    pub async fn begin(
+        server: &ServerConfig,
+        username: &str,
+        new_account: bool,
+    ) -> Result<(Self, Value)> {
+        let trust_root =
+            PublicKey::deserialize(&server.trust_root).map_err(|_| Error::Invalid("trust root"))?;
+        let client = net::Client::new(&server.url)?;
+        let c = if new_account {
+            client.register_start(username).await?
+        } else {
+            client.login_start(username).await?
+        };
+        let mut r = rng().unwrap_err();
+        let identity = IdentityKeyPair::generate(&mut r);
+        let registration_id: u32 = r.random_range(1..16380);
+        Ok((
+            Self {
+                client,
+                server: server.clone(),
+                trust_root,
+                identity,
+                registration_id,
+                seed: Zeroizing::new(random::<32>()),
+                ceremony_id: c.ceremony_id,
+                new_account,
+            },
+            c.options,
+        ))
+    }
+
+    /// Finish with the authenticator's answer: the server verifies the
+    /// passkey, then the encrypted store is created at `path` and prekeys
+    /// are published.
+    pub async fn finish(self, path: &Path, key: &StoreKey, credential: Value) -> Result<Core> {
+        let identity_key = self.identity.identity_key().serialize();
+        let signed = if self.new_account {
+            self.client
+                .register_finish(
+                    self.ceremony_id,
+                    credential,
+                    &identity_key,
+                    self.registration_id as i32,
+                    &self.seed,
+                )
+                .await?
+        } else {
+            self.client
+                .login_finish(
+                    self.ceremony_id,
+                    credential,
+                    &identity_key,
+                    self.registration_id as i32,
+                    &self.seed,
+                )
+                .await?
+        };
+        let store = EncryptedStore::create(path, key, &self.identity, self.registration_id)?;
+        store.meta_put(K_SERVER, self.server.url.as_bytes())?;
+        store.meta_put(K_ROOT, &self.server.trust_root)?;
+        store.meta_put(K_ACCOUNT, signed.account_id.as_bytes())?;
+        store.meta_put(K_DEVICE, signed.device_id.as_bytes())?;
+        store.meta_put(K_SEED, &self.seed[..])?;
+        let mut core = Core {
+            store,
+            net: self.client,
+            account: signed.account_id,
+            device: signed.device_id,
+            trust_root: self.trust_root,
+            cert: None,
+        };
+        core.save_session().await?;
+        core.publish_prekeys(true).await?;
+        Ok(core)
+    }
+}
+
 impl Core {
     /// Create a new account on this device: fresh identity key, passkey,
     /// prekeys. `path` is the SQLCipher file; `key` comes from the platform
@@ -224,57 +327,14 @@ impl Core {
         passkey: &mut dyn Passkey,
         new_account: bool,
     ) -> Result<Self> {
-        let trust_root =
-            PublicKey::deserialize(&server.trust_root).map_err(|_| Error::Invalid("trust root"))?;
-        let mut r = rng().unwrap_err();
-        let identity = IdentityKeyPair::generate(&mut r);
-        let registration_id: u32 = r.random_range(1..16380);
-        let seed = Zeroizing::new(random::<32>());
-        let client = net::Client::new(&server.url)?;
-
-        let signed = if new_account {
-            let c = client.register_start(username).await?;
-            let cred = passkey.create(&c.options).map_err(Error::Passkey)?;
-            client
-                .register_finish(
-                    c.ceremony_id,
-                    cred,
-                    &identity.identity_key().serialize(),
-                    registration_id as i32,
-                    &seed,
-                )
-                .await?
+        let (pending, options) = Enrolment::begin(server, username, new_account).await?;
+        let credential = if new_account {
+            passkey.create(&options)
         } else {
-            let c = client.login_start(username).await?;
-            let cred = passkey.get(&c.options).map_err(Error::Passkey)?;
-            client
-                .login_finish(
-                    c.ceremony_id,
-                    cred,
-                    &identity.identity_key().serialize(),
-                    registration_id as i32,
-                    &seed,
-                )
-                .await?
-        };
-
-        let store = EncryptedStore::create(path, key, &identity, registration_id)?;
-        store.meta_put(K_SERVER, server.url.as_bytes())?;
-        store.meta_put(K_ROOT, &server.trust_root)?;
-        store.meta_put(K_ACCOUNT, signed.account_id.as_bytes())?;
-        store.meta_put(K_DEVICE, signed.device_id.as_bytes())?;
-        store.meta_put(K_SEED, &seed[..])?;
-        let mut core = Self {
-            store,
-            net: client,
-            account: signed.account_id,
-            device: signed.device_id,
-            trust_root,
-            cert: None,
-        };
-        core.save_session().await?;
-        core.publish_prekeys(true).await?;
-        Ok(core)
+            passkey.get(&options)
+        }
+        .map_err(Error::Passkey)?;
+        pending.finish(path, key, credential).await
     }
 
     /// Open an existing local account.
@@ -953,6 +1013,37 @@ impl Core {
             .filter_map(|(c, t)| Uuid::from_slice(&c).ok().map(|u| (u, t, c)))
             .map(|(u, t, c)| Ok((u, t, self.store.conversation_state(&c)?)))
             .collect()
+    }
+
+    /// Find someone by exact username. The name is remembered on this device
+    /// only, as the contact's label; the server learns only that a lookup
+    /// happened (and rate-limits it).
+    pub async fn find_user(&self, username: &str) -> Result<Option<Uuid>> {
+        let r = self
+            .net
+            .lookup_username(username)
+            .await
+            .map_err(Error::from);
+        let found = self.after(r).await?;
+        if let Some(account) = found {
+            self.store.meta_put(
+                &Self::name_key(account),
+                username.to_ascii_lowercase().as_bytes(),
+            )?;
+        }
+        Ok(found)
+    }
+
+    /// The username this device knows for `account`, if any.
+    pub fn contact_name(&self, account: Uuid) -> Result<Option<String>> {
+        Ok(self
+            .store
+            .meta_get(&Self::name_key(account))?
+            .and_then(|v| String::from_utf8(v).ok()))
+    }
+
+    fn name_key(account: Uuid) -> String {
+        format!("name:{account}")
     }
 
     pub fn accept(&self, conversation: Uuid) -> Result<()> {

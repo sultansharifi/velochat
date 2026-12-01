@@ -445,6 +445,38 @@ impl Client {
         .await
     }
 
+    /// Exact-match username lookup. Returns `None` when no such user exists.
+    /// Every call counts against a server-side quota, found or not, so it is
+    /// never retried.
+    pub async fn lookup_username(&self, name: &str) -> Result<Option<Uuid>> {
+        let valid = (5..=32).contains(&name.len())
+            && name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !valid {
+            return Err(Error::Invalid("username"));
+        }
+        #[derive(Deserialize)]
+        struct Found {
+            account_id: Uuid,
+        }
+        let path = format!("v1/username/{}", name.to_ascii_lowercase());
+        match self
+            .call::<Found>(
+                Method::GET,
+                &path,
+                Auth::Bearer,
+                Repeat::Never,
+                Body::Empty,
+                &[],
+            )
+            .await
+        {
+            Ok(f) => Ok(Some(f.account_id)),
+            Err(Error::Api { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Prekey bundles for every active device of `account`. Each call
     /// consumes one-time prekeys, so it is not retried automatically.
     pub async fn bundles(&self, account: Uuid) -> Result<Bundles> {
