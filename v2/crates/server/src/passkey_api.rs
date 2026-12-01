@@ -4,6 +4,13 @@
 //! * `POST /v1/register/finish` `{ceremony_id, credential, device}` → tokens
 //! * `POST /v1/login/start`     `{username}` → `{ceremony_id, options}`
 //! * `POST /v1/login/finish`    `{ceremony_id, credential, device}` → tokens
+//! * `POST /v1/account/delete/start`  (bearer) → `{ceremony_id, options}`
+//! * `POST /v1/account/delete/finish` (bearer) `{ceremony_id, credential}` → 204
+//!
+//! Deleting the account needs a fresh assertion with one of its passkeys,
+//! not just an access token: a stolen token cannot destroy the account.
+//! It removes every row that names the account (see migration 0013) and
+//! then its encrypted backup.
 //!
 //! There are no passwords, no email and no phone number. Each successful
 //! finish registers the calling device (its public identity key and its
@@ -17,6 +24,7 @@
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -32,7 +40,7 @@ use webauthn_rs::Webauthn;
 use crate::app::AppState;
 use crate::error::ApiError;
 use crate::passkeys::{CeremonyKind, NewDevice, SignUpError};
-use crate::session_api::{store, TokenResponse};
+use crate::session_api::{principal, store, TokenResponse};
 use crate::sessions::SessionStore;
 
 pub fn routes() -> Router<AppState> {
@@ -41,6 +49,8 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/register/finish", post(register_finish))
         .route("/v1/login/start", post(login_start))
         .route("/v1/login/finish", post(login_finish))
+        .route("/v1/account/delete/start", post(delete_start))
+        .route("/v1/account/delete/finish", post(delete_finish))
 }
 
 #[derive(Deserialize)]
@@ -179,7 +189,7 @@ async fn register_start(
             CeremonyKind::Register,
             &to_json(&reg)?,
             account,
-            &req.username,
+            Some(&req.username),
         )
         .await
         .map_err(internal("create ceremony"))?;
@@ -262,7 +272,7 @@ async fn login_start(
             CeremonyKind::Login,
             &to_json(&auth)?,
             account,
-            &req.username,
+            Some(&req.username),
         )
         .await
         .map_err(internal("create ceremony"))?;
@@ -325,6 +335,88 @@ async fn login_finish(
         device_id,
         tokens: pair.into(),
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteFinishRequest {
+    ceremony_id: Uuid,
+    credential: PublicKeyCredential,
+}
+
+async fn delete_start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<LoginStartResponse>, ApiError> {
+    let (store, wa) = deps(&state)?;
+    let p = principal(&state, &headers).await?;
+    let passkeys: Vec<Passkey> = store
+        .account_passkeys(p.account_id)
+        .await
+        .map_err(internal("passkey lookup"))?
+        .into_iter()
+        .map(serde_json::from_value)
+        .collect::<Result<_, _>>()
+        .map_err(|_| ApiError::Internal)?;
+    if passkeys.is_empty() {
+        return Err(ApiError::Unauthorized);
+    }
+    let (options, auth): (_, PasskeyAuthentication) =
+        wa.start_passkey_authentication(&passkeys).map_err(|e| {
+            tracing::error!(error = %e, "start authentication failed");
+            ApiError::Internal
+        })?;
+    let ceremony_id = store
+        .create_ceremony(CeremonyKind::Delete, &to_json(&auth)?, p.account_id, None)
+        .await
+        .map_err(internal("create ceremony"))?;
+    Ok(Json(LoginStartResponse {
+        ceremony_id,
+        options,
+    }))
+}
+
+async fn delete_finish(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<DeleteFinishRequest>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let (store, wa) = deps(&state)?;
+    let p = principal(&state, &headers).await?;
+    let Json(req) = body.map_err(|_| ApiError::BadRequest)?;
+    let ceremony = store
+        .take_ceremony(req.ceremony_id, CeremonyKind::Delete)
+        .await
+        .map_err(internal("take ceremony"))?
+        .ok_or(ApiError::Unauthorized)?;
+    // A ceremony started by another account's session is never usable.
+    if ceremony.account_id != p.account_id {
+        return Err(ApiError::Unauthorized);
+    }
+    let auth: PasskeyAuthentication =
+        serde_json::from_value(ceremony.state).map_err(|_| ApiError::Internal)?;
+    let result = wa
+        .finish_passkey_authentication(&req.credential, &auth)
+        .map_err(|e| {
+            tracing::warn!(error = %e, "passkey authentication rejected");
+            ApiError::Unauthorized
+        })?;
+    let deleted = store
+        .delete_account(p.account_id, result.cred_id().as_ref())
+        .await
+        .map_err(internal("delete account"))?;
+    if !deleted {
+        return Err(ApiError::Unauthorized);
+    }
+    // The database is the record of truth and is committed first. If this
+    // removal fails, the backup sweep deletes the file at its retention time.
+    if let Some(backups) = &state.backups {
+        if let Err(e) = backups.delete(p.account_id).await {
+            tracing::error!(error = %e, "backup removal after account deletion failed");
+        }
+    }
+    tracing::info!("account deleted");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

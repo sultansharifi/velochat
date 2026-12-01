@@ -2433,3 +2433,353 @@ async fn s10_encrypted_backup_storage_end_to_end() {
 
     db.drop_db().await;
 }
+
+/// Minimal CBOR (RFC 8949) for WebAuthn's attestation object and COSE key.
+enum Cbor<'a> {
+    Int(i64),
+    Bytes(&'a [u8]),
+    Text(&'a str),
+    Map(Vec<(Cbor<'a>, Cbor<'a>)>),
+}
+
+impl Cbor<'_> {
+    fn head(out: &mut Vec<u8>, major: u8, n: u64) {
+        let m = major << 5;
+        match n {
+            0..=23 => out.push(m | n as u8),
+            24..=0xff => out.extend_from_slice(&[m | 24, n as u8]),
+            0x100..=0xffff => {
+                out.push(m | 25);
+                out.extend_from_slice(&(n as u16).to_be_bytes());
+            }
+            _ => {
+                out.push(m | 26);
+                out.extend_from_slice(&(n as u32).to_be_bytes());
+            }
+        }
+    }
+
+    fn encode(&self, out: &mut Vec<u8>) {
+        match self {
+            Cbor::Int(i) if *i >= 0 => Self::head(out, 0, *i as u64),
+            Cbor::Int(i) => Self::head(out, 1, (-1 - *i) as u64),
+            Cbor::Bytes(b) => {
+                Self::head(out, 2, b.len() as u64);
+                out.extend_from_slice(b);
+            }
+            Cbor::Text(t) => {
+                Self::head(out, 3, t.len() as u64);
+                out.extend_from_slice(t.as_bytes());
+            }
+            Cbor::Map(kv) => {
+                Self::head(out, 5, kv.len() as u64);
+                for (k, v) in kv {
+                    k.encode(out);
+                    v.encode(out);
+                }
+            }
+        }
+    }
+}
+
+/// A software passkey: what a phone's platform authenticator does, with
+/// "none" attestation and user verification, signing with ECDSA P-256.
+struct SoftPasskey {
+    key: ring::signature::EcdsaKeyPair,
+    cred_id: [u8; 16],
+    counter: u32,
+    rp_id: String,
+    origin: String,
+}
+
+impl SoftPasskey {
+    fn new(rp_id: &str, origin: &str) -> Self {
+        use ring::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING as ALG};
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ALG, &rng).expect("keygen");
+        let key = EcdsaKeyPair::from_pkcs8(&ALG, pkcs8.as_ref(), &rng).expect("key");
+        let mut cred_id = [0u8; 16];
+        OsRng.try_fill_bytes(&mut cred_id).expect("rng");
+        Self {
+            key,
+            cred_id,
+            counter: 0,
+            rp_id: rp_id.into(),
+            origin: origin.into(),
+        }
+    }
+
+    fn client_data(&self, kind: &str, options: &Value) -> Vec<u8> {
+        let challenge = options["publicKey"]["challenge"]
+            .as_str()
+            .expect("challenge");
+        json!({"type": kind, "challenge": challenge, "origin": self.origin, "crossOrigin": false})
+            .to_string()
+            .into_bytes()
+    }
+
+    fn auth_data(&mut self, attested: bool) -> Vec<u8> {
+        use sha2::Digest;
+        self.counter += 1;
+        let mut a = sha2::Sha256::digest(self.rp_id.as_bytes()).to_vec();
+        // UP | UV, plus AT when a credential is attached.
+        a.push(0x01 | 0x04 | if attested { 0x40 } else { 0 });
+        a.extend_from_slice(&self.counter.to_be_bytes());
+        if attested {
+            use ring::signature::KeyPair;
+            let pk = self.key.public_key().as_ref(); // 0x04 || x || y
+            a.extend_from_slice(&[0u8; 16]); // AAGUID
+            a.extend_from_slice(&(self.cred_id.len() as u16).to_be_bytes());
+            a.extend_from_slice(&self.cred_id);
+            Cbor::Map(vec![
+                (Cbor::Int(1), Cbor::Int(2)),  // kty: EC2
+                (Cbor::Int(3), Cbor::Int(-7)), // alg: ES256
+                (Cbor::Int(-1), Cbor::Int(1)), // crv: P-256
+                (Cbor::Int(-2), Cbor::Bytes(&pk[1..33])),
+                (Cbor::Int(-3), Cbor::Bytes(&pk[33..65])),
+            ])
+            .encode(&mut a);
+        }
+        a
+    }
+
+    /// `navigator.credentials.create` answer for registration options.
+    fn register(&mut self, options: &Value) -> Value {
+        let client = self.client_data("webauthn.create", options);
+        let auth = self.auth_data(true);
+        let mut att = Vec::new();
+        Cbor::Map(vec![
+            (Cbor::Text("fmt"), Cbor::Text("none")),
+            (Cbor::Text("attStmt"), Cbor::Map(vec![])),
+            (Cbor::Text("authData"), Cbor::Bytes(&auth)),
+        ])
+        .encode(&mut att);
+        json!({
+            "id": B64.encode(self.cred_id),
+            "rawId": B64.encode(self.cred_id),
+            "type": "public-key",
+            "response": {"attestationObject": B64.encode(att), "clientDataJSON": B64.encode(client)},
+            "extensions": {},
+        })
+    }
+
+    /// `navigator.credentials.get` answer for authentication options.
+    fn assert(&mut self, options: &Value) -> Value {
+        use sha2::Digest;
+        let client = self.client_data("webauthn.get", options);
+        let auth = self.auth_data(false);
+        let mut signed = auth.clone();
+        signed.extend_from_slice(&sha2::Sha256::digest(&client));
+        let sig = self
+            .key
+            .sign(&ring::rand::SystemRandom::new(), &signed)
+            .expect("sign");
+        json!({
+            "id": B64.encode(self.cred_id),
+            "rawId": B64.encode(self.cred_id),
+            "type": "public-key",
+            "response": {
+                "authenticatorData": B64.encode(&auth),
+                "clientDataJSON": B64.encode(&client),
+                "signature": B64.encode(sig.as_ref()),
+                "userHandle": null,
+            },
+            "extensions": {},
+        })
+    }
+}
+
+fn device_keys() -> Value {
+    use ring::signature::KeyPair;
+    let rng = ring::rand::SystemRandom::new();
+    let ed = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).expect("ed");
+    let ed = ring::signature::Ed25519KeyPair::from_pkcs8(ed.as_ref()).expect("ed");
+    let ik = IdentityKeyPair::generate(&mut OsRng.unwrap_err());
+    json!({
+        "identity_key": B64.encode(ik.identity_key().serialize()),
+        "registration_id": 77,
+        "auth_key": B64.encode(ed.public_key().as_ref()),
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn s11_account_deletion_needs_a_fresh_passkey_and_leaves_nothing() {
+    const RP: &str = "chat.example.org";
+    const ORIGIN: &str = "https://chat.example.org";
+    let db = TestDb::new().await;
+    let backups = tempfile::tempdir().expect("dir");
+    let cfg = Config {
+        database_url: Some(Secret::new(db.url.clone())),
+        db_role: Some("auth_svc".into()),
+        keys_db_role: Some("keys_svc".into()),
+        delivery_db_role: Some("delivery_svc".into()),
+        backup_dir: Some(backups.path().to_path_buf()),
+        webauthn: Some(velochat_server::config::WebauthnConfig {
+            rp_id: RP.into(),
+            rp_origin: ORIGIN.parse().expect("origin"),
+        }),
+        ..Config::default()
+    };
+    let app = router(AppState::new(cfg).expect("state"));
+
+    // Delia signs up with a passkey (a real WebAuthn registration).
+    let mut passkey = SoftPasskey::new(RP, ORIGIN);
+    let (st, start) = call(
+        &app,
+        "POST",
+        "/v1/register/start",
+        None,
+        Some(json!({"username": "delia_user"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, signed) = call(
+        &app,
+        "POST",
+        "/v1/register/finish",
+        None,
+        Some(json!({"ceremony_id": start["ceremony_id"], "credential": passkey.register(&start["options"]), "device": device_keys()})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{signed}");
+    let account: Uuid = serde_json::from_value(signed["account_id"].clone()).expect("account");
+    let token = signed["access_token"].as_str().expect("token").to_owned();
+
+    // And signs in on a second phone with the same passkey.
+    let (st, start) = call(
+        &app,
+        "POST",
+        "/v1/login/start",
+        None,
+        Some(json!({"username": "delia_user"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, signed2) = call(
+        &app,
+        "POST",
+        "/v1/login/finish",
+        None,
+        Some(json!({"ceremony_id": start["ceremony_id"], "credential": passkey.assert(&start["options"]), "device": device_keys()})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{signed2}");
+    let token2 = signed2["access_token"].as_str().expect("token").to_owned();
+
+    let mut backup = b"VCBK\x01".to_vec();
+    backup.extend_from_slice(&[9u8; 64]);
+    let (st, _) = raw(&app, "PUT", "/v1/backup", Some(&token), backup).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let bob = user(&db, "bob").await;
+
+    // No account without a session; a session alone is not enough.
+    let (st, _) = call(&app, "POST", "/v1/account/delete/start", None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = call(&app, "POST", "/v1/account/delete/finish", Some(&token), Some(json!({"ceremony_id": Uuid::new_v4(), "credential": passkey.assert(&json!({"publicKey": {"challenge": "AAAA"}}))}))).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "no ceremony");
+
+    // Another passkey (not Delia's) is refused, and the ceremony is spent.
+    let (st, start) = call(&app, "POST", "/v1/account/delete/start", Some(&token), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let mut stranger = SoftPasskey::new(RP, ORIGIN);
+    let finish =
+        |c: &Value, cred: Value| json!({"ceremony_id": c["ceremony_id"], "credential": cred});
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/account/delete/finish",
+        Some(&token),
+        Some(finish(&start, stranger.assert(&start["options"]))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "unknown passkey");
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/account/delete/finish",
+        Some(&token),
+        Some(finish(&start, passkey.assert(&start["options"]))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "ceremony is single use");
+
+    // A ceremony started by Delia cannot be finished from Bob's session.
+    let (st, start) = call(&app, "POST", "/v1/account/delete/start", Some(&token), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/account/delete/finish",
+        Some(&bob.token),
+        Some(finish(&start, passkey.assert(&start["options"]))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "other account's session");
+    let (st, _) = call(&app, "GET", "/v1/session", Some(&token), None).await;
+    assert_eq!(st, StatusCode::OK, "still there after refused attempts");
+
+    // The real thing, from the second phone.
+    let (st, start) = call(
+        &app,
+        "POST",
+        "/v1/account/delete/start",
+        Some(&token2),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let answer = passkey.assert(&start["options"]);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/account/delete/finish",
+        Some(&token2),
+        Some(finish(&start, answer.clone())),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/account/delete/finish",
+        Some(&token2),
+        Some(finish(&start, answer)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "replay");
+
+    // Both phones are signed out, the backup is gone, the username is unknown.
+    for t in [&token, &token2] {
+        let (st, _) = call(&app, "GET", "/v1/session", Some(t), None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(std::fs::read_dir(backups.path()).expect("ls").count(), 0);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/v1/login/start",
+        None,
+        Some(json!({"username": "delia_user"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let mut c = PgConnection::connect(&db.url).await.expect("connect");
+    let left: i64 = sqlx::query_scalar(
+        "select (select count(*) from identity.accounts where id = $1)
+              + (select count(*) from identity.passkeys where account_id = $1)
+              + (select count(*) from devices.devices where account_id = $1)
+              + (select count(*) from auth.session_families where account_id = $1)
+              + (select count(*) from auth.webauthn_ceremonies where account_id = $1)",
+    )
+    .bind(account)
+    .fetch_one(&mut c)
+    .await
+    .expect("count");
+    assert_eq!(left, 0);
+    // Bob is untouched.
+    let (st, _) = call(&app, "GET", "/v1/session", Some(&bob.token), None).await;
+    assert_eq!(st, StatusCode::OK);
+
+    db.drop_db().await;
+}
