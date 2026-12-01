@@ -344,3 +344,13 @@ See [IP_METADATA.md](IP_METADATA.md).
 | CI | new `fuzz` job runs every target for 60 s on each change |
 | Not covered | libsignal and OpenMLS message parsing (fuzzed upstream, called with their own types); the database functions (covered by the SQL tests); long runs (hours); the router with a database behind it |
 
+## v2 — Phase 5 load test (gate G9), 2026-12-01
+Setup: one 4-vCPU, 15 GB container running the release server, PostgreSQL 16 and the load generator together (so the numbers are a floor, not a ceiling). Server with production controls: roles `auth_svc`/`keys_svc`/`delivery_svc`/`channels_svc`, rate limit 120/min per client address, `X-Forwarded-For` trusted only from 127.0.0.1. Every virtual user has its own account, device, session and client address; messages are 1 KiB opaque payloads.
+
+| Run | Result |
+|---|---|
+| **G9 run**: 3,000 users (3x the 1,000-user stage target), 5 minutes, each sending every 30 s and fetching every 10 s (plus acks): 143,019 requests, 472/s | fetch p95 3.5 ms / p99 5.1 ms, send p95 4.4 ms / p99 6.6 ms, ack p95 3.8 ms / p99 5.6 ms, max 56 ms; **0 errors**; 28,463 messages sent, **28,463 delivered, 0 lost, 0 duplicated**; a 300-request burst from one address got 180 answers of 429 | **pass** |
+| Stress: 3,000 users at about 10x the G9 message rate for 90 s: 146,064 requests, 1,561/s | p95 9–12 ms, p99 18–20 ms, 0 errors, 43,489 messages all delivered once | pass |
+| Saturation: about 14x the G9 message rate for 90 s: 213,466 requests, 2,230/s | p50 1.25 s, p95 1.5 s (requests queue; the 10-connection pool per role and the shared 4 vCPUs are the limit), still **0 errors and 0 lost messages** | gate fails on latency, as expected; shows the headroom |
+| Not covered | passkey sign-in and prekey upload under load (each user's session is made directly in the database); WebSocket or push delivery; attachments; a separate database host; network latency between proxy, server and database |
+

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/server", "crates/attachment", "crates/call-keys"]
+members = ["crates/server", "crates/attachment", "crates/call-keys", "load"]
 exclude = ["crates/client-store"]
 
 [workspace.package]
