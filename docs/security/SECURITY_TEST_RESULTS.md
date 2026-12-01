@@ -173,3 +173,10 @@ holding only a stolen token cannot log the real user out. Not done: device regis
 | Server workspace cargo-deny unchanged (OpenSSL still banned there) | clean |
 | Not yet covered | OpenMLS group state storage, message history, Android/iOS keystore bindings, atomic multi-store writes |
 
+## v2 — Phase 2 OpenMLS group state in the client store, 2026-12-01
+| Check | Result |
+|---|---|
+| `v2/crates/client-store` `cargo test --locked`: st07 Bob's KeyPackage private keys survive a restart before the Welcome arrives; Alice and Bob restart and reload the group from the encrypted store and exchange messages; a self-update commit and the new epoch survive another restart on both sides; an unsaved commit is gone after a crash (last saved epoch). st08 every 24-byte run of every key and value OpenMLS stored (signature private key, epoch secrets, tree) is absent from the database, WAL and SHM files, as are the group id, an exported secret, the table name and the credential | **2 passed** (8 store tests in total) |
+| clippy `-D warnings`, cargo-deny (adds openmls_memory_storage 0.7.0-rc.1, pinned like the spike) | clean |
+| Not yet covered | message history, Android/iOS keystore bindings |
+

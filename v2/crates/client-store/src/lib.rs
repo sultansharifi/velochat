@@ -23,6 +23,8 @@ use libsignal_protocol::{
     PreKeyId, PreKeyRecord, PreKeyStore, ProtocolAddress, PublicKey, SessionRecord, SessionStore,
     SignalProtocolError, SignedPreKeyId, SignedPreKeyRecord, SignedPreKeyStore,
 };
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -31,7 +33,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 type SignalResult<T> = Result<T, SignalProtocolError>;
 
 /// Schema version written to `PRAGMA user_version`.
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 /// The raw 32-byte SQLCipher key. Zeroized on drop; never printed.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
@@ -72,6 +74,8 @@ pub enum StoreError {
     IdentityMismatch,
     #[error("store has no identity yet")]
     NoIdentity,
+    #[error("OpenMLS storage lock poisoned")]
+    Poisoned,
     #[error("unsupported store version {0}")]
     Version(i32),
     #[error(transparent)]
@@ -93,6 +97,8 @@ pub struct EncryptedStore {
     pub signed_pre_key_store: SignedPreKeyDb,
     pub kyber_pre_key_store: KyberPreKeyDb,
     conn: Rc<Connection>,
+    /// MLS rows as last written, to save only what changed.
+    mls_saved: RefCell<HashMap<Vec<u8>, Vec<u8>>>,
 }
 
 impl std::fmt::Debug for EncryptedStore {
@@ -179,6 +185,15 @@ fn migrate(conn: &Connection) -> Result<(), StoreError> {
                  pragma user_version = 1;
                  commit;",
             )?;
+            migrate(conn)
+        }
+        1 => {
+            conn.execute_batch(
+                "begin;
+                 create table mls_kv (k blob primary key, v blob not null);
+                 pragma user_version = 2;
+                 commit;",
+            )?;
             Ok(())
         }
         SCHEMA_VERSION => Ok(()),
@@ -250,6 +265,7 @@ impl EncryptedStore {
             signed_pre_key_store: SignedPreKeyDb { conn: conn.clone() },
             kyber_pre_key_store: KyberPreKeyDb { conn: conn.clone() },
             conn,
+            mls_saved: RefCell::new(HashMap::new()),
         })
     }
 
@@ -266,6 +282,57 @@ impl EncryptedStore {
             params![u32::from(id), record.serialize()?],
         )?;
         Ok(())
+    }
+
+    /// Load the persisted OpenMLS state into `storage` (the provider's
+    /// `MemoryStorage`, e.g. `OpenMlsRustCrypto::storage()`), replacing what
+    /// it holds. Call once after opening, before using any group.
+    pub fn load_mls(
+        &self,
+        storage: &openmls_memory_storage::MemoryStorage,
+    ) -> Result<usize, StoreError> {
+        let mut stmt = self.conn.prepare("select k, v from mls_kv")?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })?
+            .collect::<Result<HashMap<_, _>, _>>()?;
+        let n = rows.len();
+        let mut values = storage.values.write().map_err(|_| StoreError::Poisoned)?;
+        values.clone_from(&rows);
+        *self.mls_saved.borrow_mut() = rows;
+        Ok(n)
+    }
+
+    /// Persist OpenMLS state after an operation (creating or joining a
+    /// group, a commit, a message). Writes only changed and removed rows,
+    /// in one transaction: after a crash the store holds either the state
+    /// before or after the operation, never a mix. Returns rows written.
+    pub fn save_mls(
+        &self,
+        storage: &openmls_memory_storage::MemoryStorage,
+    ) -> Result<usize, StoreError> {
+        let values = storage.values.read().map_err(|_| StoreError::Poisoned)?;
+        let mut saved = self.mls_saved.borrow_mut();
+        let tx = self.conn.unchecked_transaction()?;
+        let mut n = 0;
+        for k in saved.keys() {
+            if !values.contains_key(k) {
+                n += tx.execute("delete from mls_kv where k = ?1", [k])?;
+            }
+        }
+        for (k, v) in values.iter() {
+            if saved.get(k) != Some(v) {
+                n += tx.execute(
+                    "insert into mls_kv (k, v) values (?1, ?2)
+                     on conflict (k) do update set v = excluded.v",
+                    params![k, v],
+                )?;
+            }
+        }
+        tx.commit()?;
+        saved.clone_from(&values);
+        Ok(n)
     }
 
     /// Fold the write-ahead log into the database file (on app close).

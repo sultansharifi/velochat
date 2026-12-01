@@ -21,8 +21,15 @@ thiserror = "2"
 zeroize = "1"
 getrandom = "0.3"
 hex = "0.4"
+# OpenMLS group state: OpenMLS's own key-value storage, persisted here.
+# Release candidates, pinned exactly, as in the E2EE spike.
+openmls_memory_storage = "=0.7.0-rc.1"
 
 [dev-dependencies]
+openmls = "=0.10.0-rc.1"
+openmls_rust_crypto = "=0.7.0-rc.1"
+openmls_basic_credential = { version = "=0.7.0-rc.1", features = ["test-utils"] }
+openmls_traits = "=0.7.0-rc.1"
 tokio = { version = "1", features = ["macros", "rt"] }
 rand = "0.9"
 tempfile = "3"
