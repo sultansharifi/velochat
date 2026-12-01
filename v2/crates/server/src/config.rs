@@ -79,6 +79,18 @@ pub struct Config {
     /// coturn relay for calls (`VELOCHAT_TURN_*`). Without it,
     /// `/v1/calls/turn` answers 503.
     pub turn: Option<TurnConfig>,
+    /// LiveKit SFU for group calls (`VELOCHAT_LIVEKIT_*`). Without it,
+    /// `/v1/calls/join` answers 503.
+    pub livekit: Option<LivekitConfig>,
+}
+
+/// Where clients reach LiveKit and the API key pair the server signs
+/// join tokens with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LivekitConfig {
+    pub url: String,
+    pub api_key: String,
+    pub api_secret: Secret,
 }
 
 /// coturn with `use-auth-secret`: the URIs clients connect to, the shared
@@ -139,6 +151,7 @@ impl Default for Config {
             fcm_service_account_file: None,
             apns: None,
             turn: None,
+            livekit: None,
         }
     }
 }
@@ -306,6 +319,23 @@ impl Config {
                 })
             }
         }
+        match (
+            get("VELOCHAT_LIVEKIT_URL"),
+            get("VELOCHAT_LIVEKIT_API_KEY"),
+            get("VELOCHAT_LIVEKIT_API_SECRET"),
+        ) {
+            (None, None, None) => {}
+            (Some(url), Some(key), Some(secret)) => {
+                cfg.livekit = Some(parse_livekit(&url, key, Secret::new(secret))?)
+            }
+            _ => {
+                return Err(ConfigError::Invalid {
+                    name: "VELOCHAT_LIVEKIT_URL",
+                    reason: "VELOCHAT_LIVEKIT_URL, _API_KEY and _API_SECRET must be set together"
+                        .into(),
+                })
+            }
+        }
         if let Some(v) = get("VELOCHAT_ALLOWED_ORIGINS") {
             cfg.allowed_origins = v
                 .split(',')
@@ -349,6 +379,51 @@ fn parse_turn(uris: &str, secret: Secret, ttl: Duration) -> Result<TurnConfig, C
         });
     }
     Ok(TurnConfig { uris, secret, ttl })
+}
+
+/// `wss://` only (`ws://` for localhost), a plain key id and a secret long
+/// enough for HS256.
+fn parse_livekit(url: &str, api_key: String, secret: Secret) -> Result<LivekitConfig, ConfigError> {
+    let bad = |name: &'static str, reason: &str| ConfigError::Invalid {
+        name,
+        reason: reason.into(),
+    };
+    let u = url::Url::parse(url).map_err(|_| bad("VELOCHAT_LIVEKIT_URL", "expected a URL"))?;
+    let local = matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let ok_scheme = u.scheme() == "wss" || (u.scheme() == "ws" && local);
+    if !ok_scheme
+        || u.host_str().is_none()
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.query().is_some()
+    {
+        return Err(bad(
+            "VELOCHAT_LIVEKIT_URL",
+            "expected wss://host[:port] (ws:// only for localhost)",
+        ));
+    }
+    if api_key.is_empty()
+        || api_key.len() > 64
+        || !api_key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(bad(
+            "VELOCHAT_LIVEKIT_API_KEY",
+            "expected 1-64 letters, digits, _ or -",
+        ));
+    }
+    if secret.expose().len() < 32 {
+        return Err(bad(
+            "VELOCHAT_LIVEKIT_API_SECRET",
+            "must be at least 32 characters",
+        ));
+    }
+    Ok(LivekitConfig {
+        url: url.trim_end_matches('/').to_owned(),
+        api_key,
+        api_secret: secret,
+    })
 }
 
 fn absolute(name: &'static str, v: &str) -> Result<std::path::PathBuf, ConfigError> {
@@ -537,6 +612,41 @@ mod tests {
         ] {
             assert!(Config::from_lookup(lookup(&bad)).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn livekit_config_is_validated() {
+        let secret = "k".repeat(32);
+        let ok = Config::from_lookup(lookup(&[
+            ("VELOCHAT_LIVEKIT_URL", "wss://media.example.org/"),
+            ("VELOCHAT_LIVEKIT_API_KEY", "vckey"),
+            ("VELOCHAT_LIVEKIT_API_SECRET", &secret),
+        ]))
+        .unwrap();
+        let l = ok.livekit.unwrap();
+        assert_eq!(l.url, "wss://media.example.org");
+        assert!(!format!("{l:?}").contains(&secret));
+        let local = Config::from_lookup(lookup(&[
+            ("VELOCHAT_LIVEKIT_URL", "ws://localhost:7880"),
+            ("VELOCHAT_LIVEKIT_API_KEY", "vckey"),
+            ("VELOCHAT_LIVEKIT_API_SECRET", &secret),
+        ]));
+        assert!(local.is_ok());
+        for (url, key, sec) in [
+            ("ws://media.example.org", "vckey", secret.as_str()),
+            ("https://media.example.org", "vckey", secret.as_str()),
+            ("wss://user:pw@media.example.org", "vckey", secret.as_str()),
+            ("wss://media.example.org", "bad key", secret.as_str()),
+            ("wss://media.example.org", "vckey", "short"),
+        ] {
+            let r = Config::from_lookup(lookup(&[
+                ("VELOCHAT_LIVEKIT_URL", url),
+                ("VELOCHAT_LIVEKIT_API_KEY", key),
+                ("VELOCHAT_LIVEKIT_API_SECRET", sec),
+            ]));
+            assert!(r.is_err(), "{url} {key}");
+        }
+        assert!(Config::from_lookup(lookup(&[("VELOCHAT_LIVEKIT_URL", "wss://a.org")])).is_err());
     }
 
     #[test]

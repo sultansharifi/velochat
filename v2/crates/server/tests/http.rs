@@ -263,6 +263,20 @@ async fn turn_credentials_need_configuration_and_a_session() {
     assert!(json(res).await.get("ice_servers").is_none());
 }
 
+#[tokio::test]
+async fn call_join_needs_livekit_configuration() {
+    let mut r = req(
+        "POST",
+        "/v1/calls/join",
+        Body::from(r#"{"call_secret":"AAAA"}"#),
+        [10, 0, 0, 8],
+    );
+    r.headers_mut()
+        .insert("content-type", "application/json".parse().unwrap());
+    let res = app_with(Config::default()).oneshot(r).await.unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
 fn cors_app() -> Router {
     let cfg = Config {
         allowed_origins: vec!["https://app.example.org".parse().unwrap()],

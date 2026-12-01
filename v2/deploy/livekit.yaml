@@ -1,0 +1,39 @@
+# LiveKit SFU for Velochat group calls (media-1). Phase 4, ADR-006.
+#
+# API keys are NOT in this file. Start LiveKit with the environment
+# variable LIVEKIT_KEYS="<key>: <secret>" (secret at least 32 random
+# characters, e.g. `openssl rand -base64 48`), and give the API server the
+# same pair as VELOCHAT_LIVEKIT_API_KEY / VELOCHAT_LIVEKIT_API_SECRET.
+#
+# The SFU only forwards media. Clients encrypt every frame end to end
+# (LiveKit E2EE with keys from the Signal session or MLS group), so the SFU
+# never holds a key. Join tokens come from POST /v1/calls/join: one room,
+# join/publish/subscribe only, 2-minute lifetime, random identity.
+
+port: 7880            # signalling; behind Caddy (wss://) only, not public
+bind_addresses:
+  - 127.0.0.1
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50999
+  # No STUN lookup of our own address via a third party (Google): start
+  # LiveKit with --node-ip <media-1 public IPv4> instead.
+  use_external_ip: false
+  # Clients bring their own relay-only ICE servers from /v1/calls/turn,
+  # so LiveKit's embedded TURN stays off.
+turn:
+  enabled: false
+room:
+  auto_create: true
+  max_participants: 16
+  empty_timeout: 300
+  departure_timeout: 20
+  enabled_codecs:
+    - mime: audio/opus
+    - mime: video/vp8
+    - mime: video/h264
+# No webhooks, no recording/egress, no Redis: nothing leaves this host.
+logging:
+  level: warn
+  json: true
