@@ -48,6 +48,13 @@ same approach Signal's apps use.
   truncated file is refused and leaves no store behind (b02, b03); the blob
   holds no plaintext, key or address and differs on every export (b04); a
   restore never overwrites an existing store (b05).
+* Message requests and blocking (`conversation_state`, `accept`, `block`,
+  `unblock`, `delete_request`, `message_requests`): a conversation the user
+  has not accepted is a request (the app shares no profile key, read
+  receipts or typing with it); blocking deletes the history and drops later
+  messages before they are stored, also after restart and restore; a
+  deleted request can come back as a new one (r01–r04). Schema v5 marks
+  conversations that existed before as accepted.
 * The store refuses to run on a SQLite build without SQLCipher, and checks
   it runs SQLite >= 3.54 (RUSTSEC-2026-0459) on OpenSSL (st06).
 
