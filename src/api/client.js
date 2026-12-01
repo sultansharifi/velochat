@@ -291,6 +291,23 @@ const users = {
   },
 };
 
+// WhatsApp-style receipts and pins. Status is written only through these
+// server functions, which check chat membership.
+const chat = {
+  // This device has received every message waiting for me (two grey ticks).
+  async markDelivered() {
+    return unwrap(await supabase.rpc('mark_messages_delivered'));
+  },
+  // I have this chat open on screen (blue ticks).
+  async markRead(conversationId) {
+    return unwrap(await supabase.rpc('mark_conversation_read', { conv: conversationId }));
+  },
+  // Returns the chat's pinned message ids, newest first (at most 3).
+  async setPinned(conversationId, messageId, pinned) {
+    return unwrap(await supabase.rpc('set_message_pinned', { conv: conversationId, msg: messageId, pinned }));
+  },
+};
+
 // Where confirmation links land: this app's own address (e.g.
 // https://sultansharifi.github.io/velochat/), never the project's default
 // Site URL, which may still be localhost.
@@ -302,6 +319,7 @@ function appUrl() {
 export const client = {
   auth,
   users,
+  chat,
   integrations,
   entities: {
     User: createEntity('profiles'),

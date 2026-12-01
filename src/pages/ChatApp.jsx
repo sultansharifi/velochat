@@ -126,6 +126,35 @@ export default function ChatApp() {
     return unsubscribe;
   }, []);
 
+  // Two grey ticks: while the app is open, tell the server that messages
+  // waiting for me have reached this device. Runs on new-message events and
+  // on a slow timer in case realtime is down.
+  useEffect(() => {
+    if (authState !== 'ready' || !currentUser) return;
+    let busy = false;
+    let again = false;
+    const mark = () => {
+      if (busy) { again = true; return; }
+      busy = true;
+      client.chat.markDelivered()
+        .catch(() => {})
+        .finally(() => {
+          busy = false;
+          if (again) { again = false; mark(); }
+        });
+    };
+    mark();
+    const me = currentUser.email?.toLowerCase();
+    const unsubMsg = client.entities.Message.subscribe((event) => {
+      if (event.type === 'create' && event.data?.sender_email?.toLowerCase() !== me) mark();
+    });
+    const unsubConv = client.entities.Conversation.subscribe((event) => {
+      if (event.type !== 'delete' && event.data?.last_sender_email?.toLowerCase() !== me) mark();
+    });
+    const t = setInterval(mark, 10000);
+    return () => { clearInterval(t); unsubMsg(); unsubConv(); };
+  }, [authState, currentUser]);
+
   const handleRefresh = async () => {
     if (!currentUser) return;
     const convs = await client.entities.Conversation.filter(

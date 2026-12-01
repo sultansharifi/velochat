@@ -151,3 +151,53 @@ rollback;
 
 \echo '--- I01 server operator (DB dump) reads message plaintext'
 select 'RESULT I01 plaintext_in_db=' || content from public.messages order by content;
+
+\echo '--- A-STATUS outsiders cannot mark read, pin, or quote across chats'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
+do $$
+begin
+  begin
+    perform public.mark_conversation_read('22222222-2222-2222-2222-222222222222');
+    raise notice 'FAIL A-STATUS outsider marked a private chat read';
+  exception when insufficient_privilege then raise notice 'OK A-STATUS outsider mark-read refused';
+  end;
+  begin
+    perform public.set_message_pinned('22222222-2222-2222-2222-222222222222', '44444444-4444-4444-4444-444444444444', true);
+    raise notice 'FAIL A-STATUS outsider pinned in a private chat';
+  exception when insufficient_privilege then raise notice 'OK A-STATUS outsider pin refused';
+  end;
+  begin
+    perform public.set_message_pinned('11111111-1111-1111-1111-111111111111', '44444444-4444-4444-4444-444444444444', true);
+    raise notice 'FAIL A-STATUS pinned a message from another chat';
+  exception when insufficient_privilege then raise notice 'OK A-STATUS cross-chat pin refused';
+  end;
+  begin
+    insert into public.messages (conversation_id, sender_email, content, reply_to_id)
+      values ('11111111-1111-1111-1111-111111111111', 'mallory@example.test', 'leak',
+              '44444444-4444-4444-4444-444444444444');
+    raise notice 'FAIL A-STATUS reply quoted a message from another chat';
+  exception when insufficient_privilege then raise notice 'OK A-STATUS cross-chat reply refused';
+  end;
+  begin
+    update public.messages set read_by = read_by || 'mallory@example.test'::text
+      where id = '33333333-3333-3333-3333-333333333333';
+    raise notice 'FAIL A-STATUS direct status edit accepted';
+  exception when insufficient_privilege then raise notice 'OK A-STATUS direct status edit refused';
+  end;
+  begin
+    update public.conversations set pinned_message_ids = '{}'
+      where id = '11111111-1111-1111-1111-111111111111';
+    raise notice 'FAIL A-STATUS direct pin edit accepted';
+  exception when insufficient_privilege then raise notice 'OK A-STATUS direct pin edit refused';
+  end;
+end $$;
+-- Mallory's delivery receipts only touch chats she is in.
+select public.mark_messages_delivered() >= 0;
+reset role;
+select case when exists (select 1 from public.messages
+  where conversation_id = '22222222-2222-2222-2222-222222222222' and 'mallory@example.test' = any(delivered_to))
+  then 'FAIL A-STATUS outsider receipt landed in a private chat'
+  else 'OK A-STATUS receipts limited to own chats' end;
+rollback;
