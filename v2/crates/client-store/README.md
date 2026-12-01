@@ -14,6 +14,12 @@ same approach Signal's apps use.
 * A flipped bit in any page is refused (st04).
 * Sessions, consumed prekeys and trusted identity keys survive restarts;
   replaying a first message after a restart fails (st01, st02, st05).
+* OpenMLS group state (epoch secrets, ratchet tree, KeyPackage private
+  keys, the MLS signature key) is kept in OpenMLS's own `MemoryStorage`,
+  loaded from the store with `load_mls` and written back with `save_mls`
+  after each MLS operation. A save writes only changed rows, in one
+  transaction, so a crash leaves the last saved state, never half an
+  operation (st07). No stored OpenMLS byte run appears in the file (st08).
 * The store refuses to run on a SQLite build without SQLCipher, and checks
   it runs SQLite >= 3.54 (RUSTSEC-2026-0459) on OpenSSL (st06).
 
@@ -21,8 +27,7 @@ No cryptography is implemented here. It is a separate Cargo workspace
 because SQLCipher needs OpenSSL (built from source), which the server's
 policy bans; `deny.toml` allows `openssl-sys` only through `libsqlite3-sys`.
 
-Not yet covered: OpenMLS group state (OpenMLS has its own storage trait),
-message history, keystore bindings for Android/iOS, and atomic multi-store
+Not yet covered: message history, keystore bindings for Android/iOS, and atomic multi-store
 writes (a crash between libsignal's separate store calls can lose the
 latest ratchet step, as in libsignal's own stores).
 
