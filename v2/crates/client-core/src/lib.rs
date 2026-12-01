@@ -27,7 +27,7 @@ use rand::rngs::OsRng;
 use rand::{Rng as _, TryRngCore as _};
 use serde_json::Value;
 use uuid::Uuid;
-use velochat_client_net as net;
+pub use velochat_client_net as net;
 use velochat_client_store::{
     ConversationState, Cursor, EncryptedStore, StoreError, StoreKey, StoredMessage,
 };
