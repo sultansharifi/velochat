@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'config.dart';
 import 'keystore.dart';
+import 'notifications.dart';
 import 'passkey.dart';
 import 'rust/api/core.dart' as core;
 
@@ -13,7 +14,14 @@ enum Phase { loading, signedOut, ready, failed }
 /// App state above the Rust core: which account is open, the conversation
 /// list, and a receive loop while the app is in the foreground.
 class AppModel extends ChangeNotifier {
+  AppModel({Notifier? notifier}) : notifier = notifier ?? LocalNotifier();
+
+  final Notifier notifier;
   Phase phase = Phase.loading;
+
+  /// The chat on screen: its new messages need no notification.
+  String? openConversation;
+  final Map<String, String> _notified = {};
   core.AccountInfo? account;
   List<core.ConversationItem> conversations = const [];
   String? error;
@@ -89,6 +97,7 @@ class AppModel extends ChangeNotifier {
 
   Future<void> _enterReady() async {
     phase = Phase.ready;
+    await notifier.init();
     await refreshConversations();
     resume();
   }
@@ -120,6 +129,7 @@ class AppModel extends ChangeNotifier {
       if (r.changed.isNotEmpty) {
         _changes.add(r.changed);
         await refreshConversations();
+        await _notify(r.changed);
       }
     } on core.AppError catch (e) {
       if (e.code == 'signed_out') {
@@ -132,6 +142,37 @@ class AppModel extends ChangeNotifier {
     } finally {
       _receiving = false;
     }
+  }
+
+  /// One notification per conversation for a new incoming message (see
+  /// [shouldNotify]). Content is chosen by the on-device preview setting.
+  Future<void> _notify(List<String> changed) async {
+    final mode = await notifier.preview();
+    for (final id in changed) {
+      if (id == openConversation) continue;
+      final conv = conversations.where((c) => c.id == id).firstOrNull;
+      if (conv == null || conv.state == 'blocked') continue;
+      final newest =
+          (await core.messages(conversation: id, limit: 1)).firstOrNull;
+      if (!shouldNotify(
+        conversation: id,
+        open: openConversation,
+        state: conv.state,
+        newest: newest,
+        lastNotified: _notified[id],
+      )) {
+        continue;
+      }
+      _notified[id] = newest!.id;
+      final t = notificationText(mode, name: conv.name, text: newest.text);
+      await notifier.show(id, t.title, t.body);
+    }
+  }
+
+  /// Called by the chat screen when it opens or closes.
+  void setOpenConversation(String? id) {
+    openConversation = id;
+    if (id != null) notifier.clear(id);
   }
 
   Future<void> signOut() async {
@@ -152,6 +193,24 @@ class AppModel extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Whether the newest message of a changed conversation deserves a
+/// notification: not for the open chat, a blocked contact, your own or a
+/// deleted message, or one already shown (an edit or reaction keeps the id).
+bool shouldNotify({
+  required String conversation,
+  required String? open,
+  required String? state,
+  required core.MessageItem? newest,
+  required String? lastNotified,
+}) =>
+    conversation != open &&
+    state != null &&
+    state != 'blocked' &&
+    newest != null &&
+    !newest.fromMe &&
+    !newest.deleted &&
+    newest.id != lastNotified;
 
 /// A sentence for the user. Never includes message content.
 String describe(Object e) {

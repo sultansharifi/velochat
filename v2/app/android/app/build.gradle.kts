@@ -6,10 +6,14 @@ plugins {
 
 android {
     namespace = "org.velochat.velochat"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 and androidx.core 1.19 need API 37 to
+    // compile against (runtime behaviour follows targetSdk, not this).
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications needs Java 8+ APIs on older Android.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -65,6 +69,7 @@ flutter {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("androidx.credentials:credentials:1.5.0")
     // Passkeys on Android 13 and older come from Google Play services.
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
