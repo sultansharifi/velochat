@@ -46,6 +46,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    widget.model.setOpenConversation(widget.peer);
     _reload();
     _sub = widget.model.changes.listen((ids) {
       if (ids.contains(widget.peer)) _reload();
@@ -59,6 +60,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    if (widget.model.openConversation == widget.peer) {
+      widget.model.setOpenConversation(null);
+    }
     _sub?.cancel();
     _input.dispose();
     _scroll.dispose();

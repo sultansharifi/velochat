@@ -16,6 +16,7 @@ tested on a real device), **not yet** (no code).
 | Screen lock | built (biometric or device PIN) | not available | not yet | not yet | not yet | not available |
 | Cloud backup of app data | disabled (`allowBackup=false`, data extraction rules) | n/a | to do | to do | n/a | n/a |
 | Push wake-ups | not yet | n/a | not yet | not yet | not yet | not yet |
+| New-message notifications (content chosen on device; lock screen hides content on Android) | built, only while the app is open | works while open (needs a desktop notification service) | not yet | not yet | not yet | not yet |
 
 ## What each limit means for a user
 

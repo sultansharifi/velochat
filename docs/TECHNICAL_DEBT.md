@@ -31,7 +31,7 @@ replaces it. Items marked fixed were handled in PR #63 before that clarification
 | ~~Server accepts prekeys without checking their signatures~~ | `PUT /v1/keys` | Done: every key must parse and every signed/Kyber prekey must be signed by the device identity key (#70) | Clients still verify bundles themselves |
 | Passkeys work only on Android in the app; Linux/desktop has no platform passkey API wired | `v2/app/lib/src/passkey.dart` | Platform gap | See `docs/PLATFORM_SECURITY.md` |
 | Android passkeys need `assetlinks.json` on the server domain and a stable signing key, so a test APK can sign in only once the test server and domain exist | deploy | Blocks first device test | With the first test server |
-| No push: a closed app receives nothing until opened | app | Feature gap | Push wake-ups (server has `/v1/push`) |
+| No push: a closed app receives nothing until opened (on-device notifications exist only while it runs) | app | Feature gap | FCM wake-ups need a Firebase project owned by the project owner (no cost); server side exists (`/v1/push`) |
 | OpenMLS on `0.10.0-rc.1` | `docs/security/OPENMLS_UPGRADE.md` | Release blocker | Track upstream; `upstream-watch.yml` |
 | Attachments limited to 25 MiB, single-shot | `crates/attachment` | Feature gap | Chunked design + review |
 | Per-account upload quota missing | server attachments | Abuse risk | Before public release |
