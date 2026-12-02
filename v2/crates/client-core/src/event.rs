@@ -14,6 +14,8 @@ pub const MAX_TEXT: usize = 4096;
 /// so the ciphertext length reveals only a coarse size class.
 pub const PAD_BLOCK: usize = 160;
 const MAX_EMOJI: usize = 32;
+/// Longest group name, in bytes.
+pub const MAX_GROUP_NAME: usize = 64;
 
 pub type MessageId = [u8; 16];
 
@@ -50,6 +52,9 @@ pub enum Kind {
         /// Empty string removes this sender's reaction.
         emoji: String,
     },
+    /// Group settings, sent inside the group (MLS) only: on creation, on
+    /// rename and after adding members so newcomers learn the name.
+    GroupInfo { name: String },
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -82,6 +87,11 @@ impl Event {
                 }
             }
             Kind::Delete { .. } => {}
+            Kind::GroupInfo { name } => {
+                if name.trim().is_empty() || name.len() > MAX_GROUP_NAME {
+                    return Err(EventError::Malformed);
+                }
+            }
         }
         Ok(())
     }

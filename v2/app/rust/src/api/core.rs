@@ -334,7 +334,8 @@ pub async fn receive() -> R<ReceiveResult> {
                 for u in ups {
                     match u {
                         velochat_client_core::Update::Message { conversation, .. }
-                        | velochat_client_core::Update::Changed { conversation, .. } => {
+                        | velochat_client_core::Update::Changed { conversation, .. }
+                        | velochat_client_core::Update::Group { conversation } => {
                             let id = conversation.to_string();
                             if !out.changed.contains(&id) {
                                 out.changed.push(id);

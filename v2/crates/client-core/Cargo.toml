@@ -24,6 +24,11 @@ rand = "0.9"
 thiserror = "2"
 zeroize = "1"
 hex = "0.4"
+sha2 = "0.10"
+openmls = "=0.10.0-rc.1"
+openmls_rust_crypto = "=0.7.0-rc.1"
+openmls_traits = "=0.7.0-rc.1"
+openmls_basic_credential = "=0.7.0-rc.1"
 
 [features]
 # Lets tests act as a malicious client (skips local checks). Never enabled in apps.
@@ -36,7 +41,6 @@ velochat-client-core = { path = ".", version = "0.1.0", features = ["test-hooks"
 tokio = { version = "1", features = ["macros", "rt", "time"] }
 tempfile = "3"
 ring = "0.17"
-sha2 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [lints.rust]
