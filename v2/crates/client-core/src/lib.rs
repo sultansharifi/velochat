@@ -1086,6 +1086,11 @@ impl Core {
         format!("name:{account}")
     }
 
+    /// Request, accepted or blocked.
+    pub fn conversation_state(&self, conversation: Uuid) -> Result<ConversationState> {
+        Ok(self.store.conversation_state(conversation.as_bytes())?)
+    }
+
     pub fn accept(&self, conversation: Uuid) -> Result<()> {
         Ok(self.store.accept(conversation.as_bytes())?)
     }

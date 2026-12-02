@@ -165,6 +165,7 @@ pub(crate) fn item(m: MessageView) -> MessageItem {
     MessageItem {
         id: hex::encode(m.id),
         from_me: m.from_me,
+        sender: m.sender_account.map(|a| a.to_string()),
         sent_at: m.sent_at,
         received_at: m.received_at,
         text: m.text,
