@@ -92,3 +92,35 @@ pub struct UploadedAttachment {
     pub id: String,
     pub ttl_secs: u64,
 }
+
+/// Body of `PUT /v1/mls/keys` (base64url strings). `signature_key` and
+/// `signature` go together: the device's MLS Ed25519 public key and its
+/// libsignal identity key's signature over it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MlsUpload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_resort: Option<String>,
+    pub key_packages: Vec<String>,
+}
+
+/// One device's claimed KeyPackage with what vouches for it. The client must
+/// check identity key -> signature key -> KeyPackage before using it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MlsMember {
+    pub device_id: Uuid,
+    pub device_number: i16,
+    pub identity_key: String,
+    pub signature_key: String,
+    pub signature: String,
+    pub key_package: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MlsMembers {
+    pub account_id: Uuid,
+    pub devices: Vec<MlsMember>,
+}

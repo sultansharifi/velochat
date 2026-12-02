@@ -445,6 +445,56 @@ impl Client {
         .await
     }
 
+    /// Publish this device's MLS signature key (with the identity key's
+    /// signature over it) and/or KeyPackages for groups. Not retried: a
+    /// repeated upload of the same KeyPackages would be rejected.
+    pub async fn upload_mls(&self, keys: &MlsUpload) -> Result<()> {
+        let body = serde_json::to_value(keys).map_err(|_| Error::Invalid("mls keys"))?;
+        self.call::<Value>(
+            Method::PUT,
+            "v1/mls/keys",
+            Auth::Bearer,
+            Repeat::Never,
+            Body::Json(body),
+            &[],
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Remaining one-time KeyPackages of this device.
+    pub async fn mls_key_package_count(&self) -> Result<i64> {
+        #[derive(Deserialize)]
+        struct Count {
+            key_packages: i64,
+        }
+        let c: Count = self
+            .call(
+                Method::GET,
+                "v1/mls/keys/count",
+                Auth::Bearer,
+                Repeat::Safe,
+                Body::Empty,
+                &[],
+            )
+            .await?;
+        Ok(c.key_packages)
+    }
+
+    /// One KeyPackage per active device of `account`, for adding it to a
+    /// group. Claiming consumes one-time KeyPackages, so it is not retried.
+    pub async fn claim_key_packages(&self, account: Uuid) -> Result<MlsMembers> {
+        self.call(
+            Method::GET,
+            &format!("v1/mls/key-packages/{account}"),
+            Auth::Bearer,
+            Repeat::Never,
+            Body::Empty,
+            &[],
+        )
+        .await
+    }
+
     /// Exact-match username lookup. Returns `None` when no such user exists.
     /// Every call counts against a server-side quota, found or not, so it is
     /// never retried.

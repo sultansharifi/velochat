@@ -273,9 +273,7 @@ async fn n02_keys_bundles_and_sender_certificate_errors() {
         2
     );
 
-    // Re-using a key id is reported as a conflict. (The server does not check
-    // prekey signatures; receiving clients do, when building a session. See
-    // docs/TECHNICAL_DEBT.md, "prekey signatures not verified on upload".)
+    // Re-using a key id is reported as a conflict.
     let dup = bob.client.upload_keys(&prekeys(&bob.identity, 0)).await;
     assert!(
         matches!(dup, Err(Error::Api { status: 409, ref code }) if code == "duplicate_key_id"),
@@ -416,5 +414,111 @@ async fn n05_username_lookup() {
             Err(Error::Invalid(_))
         ));
     }
+    db.drop_db().await;
+}
+
+#[tokio::test]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn n06_mls_key_packages_upload_count_and_claim() {
+    let db = TestDb::new().await;
+    let tmp = tempfile::tempdir().expect("tmp");
+    let base = serve(&db, tmp.path()).await;
+    let alice = device(&db, &base, None).await;
+    let bob = device(&db, &base, None).await;
+    let bob2 = device(&db, &base, Some(bob.account)).await;
+    let kp = |tag: u8| B64.encode(vec![tag; 300]);
+    let sig_key = B64.encode([7u8; 32]);
+    let sig = B64.encode([9u8; 64]);
+
+    // KeyPackages before the signature key: refused.
+    let early = bob
+        .client
+        .upload_mls(&MlsUpload {
+            key_packages: vec![kp(1)],
+            ..Default::default()
+        })
+        .await;
+    assert!(
+        matches!(early, Err(Error::Api { status: 400, .. })),
+        "{early:?}"
+    );
+    // Half an identity (key without signature): refused.
+    let half = bob
+        .client
+        .upload_mls(&MlsUpload {
+            signature_key: Some(sig_key.clone()),
+            ..Default::default()
+        })
+        .await;
+    assert!(
+        matches!(half, Err(Error::Api { status: 400, .. })),
+        "{half:?}"
+    );
+
+    for (d, tag) in [(&bob, 1u8), (&bob2, 10)] {
+        d.client
+            .upload_mls(&MlsUpload {
+                signature_key: Some(sig_key.clone()),
+                signature: Some(sig.clone()),
+                last_resort: Some(kp(tag + 5)),
+                key_packages: vec![kp(tag), kp(tag + 1)],
+            })
+            .await
+            .expect("upload");
+    }
+    assert_eq!(bob.client.mls_key_package_count().await.expect("count"), 2);
+
+    let m = alice
+        .client
+        .claim_key_packages(bob.account)
+        .await
+        .expect("claim");
+    assert_eq!(m.account_id, bob.account);
+    let mut devices: Vec<Uuid> = m.devices.iter().map(|d| d.device_id).collect();
+    devices.sort();
+    let mut want = vec![bob.device, bob2.device];
+    want.sort();
+    assert_eq!(devices, want, "one KeyPackage per device");
+    let mine = m
+        .devices
+        .iter()
+        .find(|d| d.device_id == bob.device)
+        .expect("bob's phone");
+    assert_eq!(mine.signature_key, sig_key);
+    assert_eq!(mine.signature, sig);
+    assert_eq!(
+        B64.decode(&mine.identity_key).expect("b64"),
+        bob.identity.identity_key().serialize().to_vec()
+    );
+    assert!(
+        [kp(1), kp(2)].contains(&mine.key_package),
+        "a one-time KeyPackage, not the last resort"
+    );
+    assert_eq!(bob.client.mls_key_package_count().await.expect("count"), 1);
+
+    // When one-time KeyPackages run out, the last resort is handed out.
+    alice
+        .client
+        .claim_key_packages(bob.account)
+        .await
+        .expect("2nd");
+    let third = alice
+        .client
+        .claim_key_packages(bob.account)
+        .await
+        .expect("3rd");
+    let lr = third
+        .devices
+        .iter()
+        .find(|d| d.device_id == bob.device)
+        .expect("bob");
+    assert_eq!(lr.key_package, kp(6));
+    assert_eq!(bob.client.mls_key_package_count().await.expect("count"), 0);
+
+    // Unknown account: not found.
+    assert!(matches!(
+        alice.client.claim_key_packages(Uuid::new_v4()).await,
+        Err(Error::Api { status: 404, .. })
+    ));
     db.drop_db().await;
 }
