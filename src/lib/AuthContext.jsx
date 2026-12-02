@@ -1,6 +1,7 @@
 import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
 import { client } from '@/api/client';
 import * as e2ee from '@/lib/e2ee';
+import { startMediaCleanup } from '@/lib/mediaExpiry';
 
 const AuthContext = createContext();
 
@@ -17,6 +18,8 @@ export const AuthProvider = ({ children }) => {
       setIsAuthenticated(true);
       // Create or load this device's encryption keys (never blocks sign-in).
       e2ee.init(currentUser).catch(() => {});
+      // Delete my own voice messages and videos older than one day.
+      startMediaCleanup();
       setAuthError(null);
     } catch (error) {
       setUser(null);

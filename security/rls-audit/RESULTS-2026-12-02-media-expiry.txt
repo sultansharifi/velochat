@@ -1,0 +1,173 @@
+applied 20260715220000_initial_schema.sql
+applied 20261128200000_phase05_security_hardening.sql
+applied 20261201180000_email_case_for_calls.sql
+applied 20261201190000_group_add_member.sql
+applied 20261201200000_group_members.sql
+applied 20261201200100_message_status_reply_pin.sql
+applied 20261202010000_v1_e2ee.sql
+applied 20261202030000_media_expiry.sql
+--- C01 group member rewrites another member's message text and sender
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:14: ERROR:  permission denied for table messages
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:15: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C02 group member removes the admin and makes self admin
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:23: ERROR:  permission denied for table conversations
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:24: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:26: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C03 group member adds an outsider without admin approval
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:34: ERROR:  permission denied for table conversations
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:35: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:36: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C04 group member deletes the whole group (cascades every message)
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:43: ERROR:  permission denied for table conversations
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:44: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:45: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:46: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C05 any signed-in user enumerates every account email
+RESULT C05 visible_emails=alice@example.test,bob@example.test,mallory@example.test
+--- C06 any signed-in user reads stories of strangers plus who viewed them
+--- C07 user drags strangers into a new group without consent
+RESULT C07 spam_groups=1
+--- C08 user forges call-history rows involving other people
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:81: ERROR:  permission denied for table calls
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:82: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:83: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C09 anonymous (not signed in) caller lists every uploaded object
+--- C10 signed-in stranger (no shared chat) lists another user's uploads
+RESULT C10 stranger_sees=0
+--- C11 message pointing at an external tracking URL
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:110: ERROR:  new row violates row-level security policy for table "messages"
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:111: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:112: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- C12 brute-force the app password (5 wrong guesses, then the right one)
+
+f
+f
+f
+f
+f
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:121: ERROR:  Too many attempts. Try again later.
+CONTEXT:  PL/pgSQL function public.verify_app_password(text) line 10 at RAISE
+--- N01 (control) non-member reads a 1:1 conversation message
+RESULT N01 leaked_rows=0
+--- N02 (control) insert a message with someone else as sender
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:136: ERROR:  new row violates row-level security policy for table "messages"
+--- N03 (control) read password hashes
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:143: ERROR:  permission denied for table profile_secrets
+--- N04 (control) anonymous reads profiles
+RESULT N04 anon_profiles=0
+--- I01 server operator (DB dump) reads message plaintext
+RESULT I01 plaintext_in_db=Meet at 10
+RESULT I01 plaintext_in_db=private A->B
+--- A-STATUS outsiders cannot mark read, pin, or quote across chats
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:195: NOTICE:  OK A-STATUS outsider mark-read refused
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:195: NOTICE:  OK A-STATUS outsider pin refused
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:195: NOTICE:  OK A-STATUS cross-chat pin refused
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:195: NOTICE:  OK A-STATUS cross-chat reply refused
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:195: NOTICE:  OK A-STATUS direct status edit refused
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:195: NOTICE:  OK A-STATUS direct pin edit refused
+t
+OK A-STATUS receipts limited to own chats
+--- E01 E2EE: a client inserts a readable (plaintext) message
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:210: ERROR:  new row violates row-level security policy for table "messages"
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:216: ERROR:  new row violates row-level security policy for table "messages"
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:222: ERROR:  new row violates row-level security policy for table "messages"
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:223: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:224: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- E02 E2EE: chat-list preview with message text
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:232: ERROR:  new row violates row-level security policy for table "conversations"
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:238: ERROR:  new row violates row-level security policy for table "conversations"
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:239: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:240: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- E03 E2EE: write the key directory directly / bad keys / someone else's device
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:248: ERROR:  permission denied for table e2ee_devices
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:253: ERROR:  invalid symbol "-" found while decoding base64 sequence
+CONTEXT:  PL/pgSQL function public.register_e2ee_device(text) line 9 at IF
+
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:262: ERROR:  permission denied for table e2ee_devices
+
+RESULT E03 alice_key_intact=true
+--- E04 E2EE: more than 10 active devices
+psql:/home/user/velochat/security/rls-audit/20_attack_cases.sql:280: ERROR:  Too many devices. Sign out on an old device first.
+CONTEXT:  PL/pgSQL function public.register_e2ee_device(text) line 14 at RAISE
+--- P01 member sends a text message
+OK P01 inserted=1
+--- P02 member sends media stored in their own folder
+OK P02 inserted=1
+--- P03 member updates last message preview as themselves
+OK P03 last_sender=bob@example.test
+--- P04 start a 1:1 chat and a group as admin
+OK P04 created=2
+--- P05 see own and contacts' profiles; exact-email lookup works
+OK P05 visible_profiles=alice@example.test,bob@example.test,mallory@example.test
+OK P05 lookup=Carol
+--- P06 contact reads and marks a story viewed
+
+OK P06 viewed_by=bob@example.test
+--- P07 call: caller rings, callee answers, caller hangs up, history written
+OK P07 call_history=completed
+--- P07b call works when the partner's address was stored with capitals; never to a stranger or to oneself
+OK P07b stored=alice@example.test,carol@example.test
+OK P07b call to carol accepted
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:110: NOTICE:  OK P07b call to a stranger refused
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:110: NOTICE:  OK P07b call to oneself refused
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:110: NOTICE:  OK P07b call as someone else refused
+--- P10 group admin adds a member; others cannot; the new member reads the group
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:123: NOTICE:  OK P10 non-admin refused
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:141: NOTICE:  OK P10 1:1 chat refused
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:141: NOTICE:  OK P10 unknown address refused
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:141: NOTICE:  OK P10 existing member refused
+
+OK P10 members=alice@example.test,bob@example.test,mallory@example.test,carol@example.test names=Alice,Bob,Mallory,Carol
+OK P10 notice=Alice added Carol
+OK P10 carol sees group=1
+--- P11 admin removes a member; others cannot; anyone can leave; admin role passes on
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:166: NOTICE:  OK P11 non-admin refused
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:166: NOTICE:  OK P11 cannot leave a 1:1 chat
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:174: NOTICE:  OK P11 non-member refused
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:187: NOTICE:  OK P11 non-member removal refused
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:187: NOTICE:  OK P11 admin self-removal refused
+
+OK P11 after remove members=alice@example.test,bob@example.test names=Alice,Bob
+OK P11 removed member sees group=0
+OK P11 removed member sees messages=0
+
+OK P11 after admin left members=bob@example.test admin=bob@example.test
+OK P11 notices=Alice removed Mallory | Alice left
+
+OK P11 empty group deleted=true
+--- P08 contact can read a chat partner's upload; owner reads own
+OK P08 bob_sees=1
+OK P08 alice_sees=1
+--- P09 correct app password accepted, wrong rejected
+
+OK P09 correct=true wrong=false
+--- P10 message ticks: sent -> delivered -> read, only by recipients
+OK P10 sent read_by=alice@example.test delivered=0
+t
+OK P10 sender_marks_nothing delivered=0
+t
+OK P10 delivered=bob@example.test read_by=alice@example.test
+t
+OK P10 read_by=alice@example.test,bob@example.test
+--- P11 reply to a message in the same chat
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:253: ERROR:  new row violates row-level security policy for table "messages"
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:254: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- P12 member pins and unpins; 4th pin drops the oldest
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:264: ERROR:  new row violates row-level security policy for table "messages"
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:265: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:266: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:267: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:268: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:270: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:/home/user/velochat/security/rls-audit/30_expected_behaviour.sql:271: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+--- P13 E2EE: register a device key, see own and contacts' keys, revoke
+t
+t
+OK P13 bob_sees=alice@example.test,bob@example.test
+OK P13 stranger_sees=0
+
+OK P13 bob_active=0
+--- P14 chat media ("t-" files) readable by contacts for 24 hours, then only by the uploader
+OK P14 contact_sees=avatar.jpg,t-fresh.bin
+OK P14 uploader_sees=avatar.jpg,t-fresh.bin,t-old.bin
+OK P14 uploader_deleted_old=true

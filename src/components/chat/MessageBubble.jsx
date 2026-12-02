@@ -1,8 +1,9 @@
 import { useState, useRef } from 'react';
 import { format } from 'date-fns';
-import { Check, CheckCheck, Clock, Mic, ChevronDown, Reply, Pin, PinOff, Copy, LockOpen } from 'lucide-react';
+import { Check, CheckCheck, Clock, Mic, ChevronDown, Reply, Pin, PinOff, Copy, LockOpen, Timer } from 'lucide-react';
 import { MediaImg, MediaVideo, MediaAudio } from '@/lib/media';
 import { messagePreview, e2eeFailureText } from '@/lib/messageStatus';
+import { isMediaExpired } from '@/lib/mediaExpiry';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 
 const menuItemClass =
@@ -64,7 +65,8 @@ export default function MessageBubble({
   // Encrypted attachments carry their key in `file`; old plain ones only a path.
   const encrypted = message.e2ee_state === 'ok';
   const media = encrypted ? { file: message.file, value: null } : { value: message.file_url };
-  const hasMedia = encrypted ? !!message.file : !!message.file_url;
+  const expired = isMediaExpired(message);
+  const hasMedia = !expired && (encrypted ? !!message.file : !!message.file_url);
   const failure = e2eeFailureText(message);
 
   const Meta = () => (
@@ -235,6 +237,12 @@ export default function MessageBubble({
             <div className="flex items-center gap-2 px-3 pt-2">
               <Mic className="w-4 h-4 text-primary flex-shrink-0" />
               <MediaAudio {...media} controls className="h-7" style={{ maxWidth: '180px' }} />
+            </div>
+          )}
+          {expired && (
+            <div className="flex items-center gap-2 px-3 pt-2 text-sm italic text-muted-foreground">
+              <Timer className="w-4 h-4 flex-shrink-0" />
+              {({ video: 'Video', audio: 'Voice message', image: 'Photo' })[message.message_type] || 'File'} expired after 24 hours
             </div>
           )}
           <div className="px-3 pt-1.5 pb-1.5">
