@@ -273,9 +273,7 @@ async fn n02_keys_bundles_and_sender_certificate_errors() {
         2
     );
 
-    // Re-using a key id is reported as a conflict. (The server does not check
-    // prekey signatures; receiving clients do, when building a session. See
-    // docs/TECHNICAL_DEBT.md, "prekey signatures not verified on upload".)
+    // Re-using a key id is reported as a conflict.
     let dup = bob.client.upload_keys(&prekeys(&bob.identity, 0)).await;
     assert!(
         matches!(dup, Err(Error::Api { status: 409, ref code }) if code == "duplicate_key_id"),
@@ -415,6 +413,268 @@ async fn n05_username_lookup() {
             alice.client.lookup_username(bad).await,
             Err(Error::Invalid(_))
         ));
+    }
+    db.drop_db().await;
+}
+
+#[tokio::test]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn n06_mls_key_packages_upload_count_and_claim() {
+    let db = TestDb::new().await;
+    let tmp = tempfile::tempdir().expect("tmp");
+    let base = serve(&db, tmp.path()).await;
+    let alice = device(&db, &base, None).await;
+    let bob = device(&db, &base, None).await;
+    let bob2 = device(&db, &base, Some(bob.account)).await;
+    let kp = |tag: u8| B64.encode(vec![tag; 300]);
+    let sig_key = B64.encode([7u8; 32]);
+    let sig = B64.encode([9u8; 64]);
+
+    // KeyPackages before the signature key: refused.
+    let early = bob
+        .client
+        .upload_mls(&MlsUpload {
+            key_packages: vec![kp(1)],
+            ..Default::default()
+        })
+        .await;
+    assert!(
+        matches!(early, Err(Error::Api { status: 400, .. })),
+        "{early:?}"
+    );
+    // Half an identity (key without signature): refused.
+    let half = bob
+        .client
+        .upload_mls(&MlsUpload {
+            signature_key: Some(sig_key.clone()),
+            ..Default::default()
+        })
+        .await;
+    assert!(
+        matches!(half, Err(Error::Api { status: 400, .. })),
+        "{half:?}"
+    );
+
+    for (d, tag) in [(&bob, 1u8), (&bob2, 10)] {
+        d.client
+            .upload_mls(&MlsUpload {
+                signature_key: Some(sig_key.clone()),
+                signature: Some(sig.clone()),
+                last_resort: Some(kp(tag + 5)),
+                key_packages: vec![kp(tag), kp(tag + 1)],
+            })
+            .await
+            .expect("upload");
+    }
+    assert_eq!(bob.client.mls_key_package_count().await.expect("count"), 2);
+
+    let m = alice
+        .client
+        .claim_key_packages(bob.account)
+        .await
+        .expect("claim");
+    assert_eq!(m.account_id, bob.account);
+    let mut devices: Vec<Uuid> = m.devices.iter().map(|d| d.device_id).collect();
+    devices.sort();
+    let mut want = vec![bob.device, bob2.device];
+    want.sort();
+    assert_eq!(devices, want, "one KeyPackage per device");
+    let mine = m
+        .devices
+        .iter()
+        .find(|d| d.device_id == bob.device)
+        .expect("bob's phone");
+    assert_eq!(mine.signature_key, sig_key);
+    assert_eq!(mine.signature, sig);
+    assert_eq!(
+        B64.decode(&mine.identity_key).expect("b64"),
+        bob.identity.identity_key().serialize().to_vec()
+    );
+    assert!(
+        [kp(1), kp(2)].contains(&mine.key_package),
+        "a one-time KeyPackage, not the last resort"
+    );
+    assert_eq!(bob.client.mls_key_package_count().await.expect("count"), 1);
+
+    // When one-time KeyPackages run out, the last resort is handed out.
+    alice
+        .client
+        .claim_key_packages(bob.account)
+        .await
+        .expect("2nd");
+    let third = alice
+        .client
+        .claim_key_packages(bob.account)
+        .await
+        .expect("3rd");
+    let lr = third
+        .devices
+        .iter()
+        .find(|d| d.device_id == bob.device)
+        .expect("bob");
+    assert_eq!(lr.key_package, kp(6));
+    assert_eq!(bob.client.mls_key_package_count().await.expect("count"), 0);
+
+    // Unknown account: not found.
+    assert!(matches!(
+        alice.client.claim_key_packages(Uuid::new_v4()).await,
+        Err(Error::Api { status: 404, .. })
+    ));
+    db.drop_db().await;
+}
+
+#[tokio::test]
+#[ignore = "needs VELOCHAT_TEST_DATABASE_URL"]
+async fn n07_group_create_send_commit_stale_and_mismatch() {
+    use sha2::{Digest, Sha256};
+    let db = TestDb::new().await;
+    let tmp = tempfile::tempdir().expect("tmp");
+    let base = serve(&db, tmp.path()).await;
+    let alice = device(&db, &base, None).await;
+    let bob = device(&db, &base, None).await;
+    let hash = |t: &[u8; 32]| -> [u8; 32] { Sha256::digest(t).into() };
+    let mut gid = [0u8; 16];
+    getrandom(&mut gid);
+    let mut t0 = [0u8; 32];
+    let mut t1 = [0u8; 32];
+    getrandom(&mut t0);
+    getrandom(&mut t1);
+
+    alice
+        .client
+        .create_group(&gid, &hash(&t0))
+        .await
+        .expect("create");
+    let again = bob.client.create_group(&gid, &hash(&t1)).await;
+    assert!(
+        matches!(&again, Err(Error::Api { status: 409, code }) if code == "group_exists"),
+        "{again:?}"
+    );
+
+    let to_both = |extra: &[Uuid]| {
+        vec![
+            GroupRecipient {
+                account: alice.account,
+                devices: vec![alice.device],
+            },
+            GroupRecipient {
+                account: bob.account,
+                devices: [&[bob.device][..], extra].concat(),
+            },
+        ]
+    };
+
+    // Plain message in epoch 0; repeating it (lost response) stores it once.
+    let r = to_both(&[]);
+    for _ in 0..2 {
+        let e = alice
+            .client
+            .group_send(&gid, &t0, None, b"app-0", &[1u8; 16], &r)
+            .await
+            .expect("send");
+        assert_eq!(e, 0);
+    }
+    let got = bob.client.fetch().await.expect("fetch");
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].payload, b"app-0");
+    assert_eq!(alice.client.fetch().await.expect("own copy").len(), 1);
+
+    // Commit made in epoch 0 moves the group to epoch 1.
+    let commit = GroupCommit {
+        epoch: 0,
+        next_token_hash: hash(&t1),
+    };
+    let e = bob
+        .client
+        .group_send(&gid, &t0, Some(commit), b"commit-0", &[2u8; 16], &r)
+        .await
+        .expect("commit");
+    assert_eq!(e, 1);
+
+    // A competing commit from epoch 0 with the new token is stale.
+    let stale = alice
+        .client
+        .group_send(&gid, &t1, Some(commit), b"commit-x", &[3u8; 16], &r)
+        .await;
+    assert!(
+        matches!(stale, Err(Error::StaleEpoch { epoch: 1 })),
+        "{stale:?}"
+    );
+    // The previous epoch's token is told "stale" (so a member who missed
+    // the commit syncs); a token the group never had is refused.
+    let late = alice
+        .client
+        .group_send(&gid, &t0, None, b"late", &[4u8; 16], &r)
+        .await;
+    assert!(
+        matches!(late, Err(Error::StaleEpoch { epoch: 1 })),
+        "{late:?}"
+    );
+    let forged = alice
+        .client
+        .group_send(&gid, &[9u8; 32], None, b"forged", &[4u8; 16], &r)
+        .await;
+    assert!(
+        matches!(forged, Err(Error::Api { status: 401, .. })),
+        "{forged:?}"
+    );
+
+    // Bob links a second device: a send naming only the first is refused
+    // and delivers nothing, then succeeds with the corrected list.
+    let bob2 = device(&db, &base, Some(bob.account)).await;
+    let before = bob.client.fetch().await.expect("fetch").len();
+    let mm = alice
+        .client
+        .group_send(&gid, &t1, None, b"app-1", &[5u8; 16], &r)
+        .await;
+    match mm {
+        Err(Error::GroupMismatch { accounts }) => {
+            assert_eq!(accounts.len(), 1);
+            assert_eq!(accounts[0].account, bob.account);
+            assert_eq!(accounts[0].missing_devices, vec![bob2.device]);
+            assert!(accounts[0].extra_devices.is_empty());
+            assert!(!accounts[0].gone);
+        }
+        other => panic!("expected group mismatch, got {other:?}"),
+    }
+    assert_eq!(bob.client.fetch().await.expect("fetch").len(), before);
+    let e = alice
+        .client
+        .group_send(
+            &gid,
+            &t1,
+            None,
+            b"app-1",
+            &[6u8; 16],
+            &to_both(&[bob2.device]),
+        )
+        .await
+        .expect("send fixed");
+    assert_eq!(e, 1);
+    let got2 = bob2.client.fetch().await.expect("fetch bob2");
+    assert_eq!(got2.len(), 1);
+    assert_eq!(got2[0].payload, b"app-1");
+
+    // Checked before sending.
+    for bad in [
+        alice
+            .client
+            .group_send(&gid[..8], &t1, None, b"x", &[7u8; 16], &r)
+            .await,
+        alice
+            .client
+            .group_send(&gid, &t1, None, b"x", &[7u8; 8], &r)
+            .await,
+        alice
+            .client
+            .group_send(&gid, &t1, None, b"", &[7u8; 16], &r)
+            .await,
+        alice
+            .client
+            .group_send(&gid, &t1, None, b"x", &[7u8; 16], &[])
+            .await,
+    ] {
+        assert!(matches!(bad, Err(Error::Invalid(_))), "{bad:?}");
     }
     db.drop_db().await;
 }
