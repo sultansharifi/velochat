@@ -23,6 +23,11 @@
   <body>
     <div id="root"></div>
     <script>
+      // iOS Safari can restore an old sideways scroll position on load.
+      if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+      window.addEventListener('load', function() { window.scrollTo(0, 0); });
+    </script>
+    <script>
       // Sync dark mode with OS preference
       (function() {
         function applyTheme(dark) {

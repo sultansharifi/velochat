@@ -95,6 +95,12 @@
     @apply border-border outline-ring/50;
     -webkit-tap-highlight-color: transparent;
   }
+  /* Never let the page scroll sideways (iOS Safari opened it shifted left). */
+  html, body {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
   body {
     @apply bg-background text-foreground font-inter;
     overscroll-behavior: none;
