@@ -113,4 +113,12 @@
     user-select: text;
     -webkit-user-select: text;
   }
+  /* iOS Safari zooms the page in when a text field smaller than 16px gets
+     focus (e.g. the password on the unlock screen) and keeps it zoomed
+     afterwards. 16px fields never trigger that. */
+  @media (max-width: 1023px) {
+    input, textarea, select, [contenteditable] {
+      font-size: 16px !important;
+    }
+  }
 }
