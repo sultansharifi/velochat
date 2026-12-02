@@ -6,6 +6,7 @@
 
 import { supabase } from '@/lib/supabase';
 import * as env from './envelope';
+import * as callEnv from './callEnvelope';
 
 /** @param {Uint8Array} bytes @returns {BlobPart} */
 const asBlobPart = (bytes) => /** @type {BlobPart} */ (/** @type {unknown} */ (bytes));
@@ -388,3 +389,36 @@ export async function contactKeyStatus(contactEmail) {
   }
   return seen.id === id ? { state: 'ok' } : { state: 'changed', accept };
 }
+
+// ---------------------------------------------------------------------------
+// Encrypted call signalling (offer/answer SDP). See ./callEnvelope.js.
+// ---------------------------------------------------------------------------
+/** Encrypt my offer/answer for the other person's active devices. */
+export async function sealCallDescription({ signalId, role, peerEmail, description }) {
+  const me = await ready();
+  const peer = String(peerEmail).trim().toLowerCase();
+  const byEmail = await activeDevices([peer]);
+  const recipients = byEmail.get(peer) || [];
+  if (!recipients.length) throw new MissingKeysError([peer]);
+  return callEnv.sealDescription({
+    signalId, role, description: { type: description.type, sdp: description.sdp },
+    senderEmail: me.email, senderDevice: me.device, recipients,
+  });
+}
+
+/** Decrypt the other person's offer/answer; throws if it is not authentic. */
+export async function openCallDescription({ signalId, role, peerEmail, sealed }) {
+  const me = await ready();
+  const sd = env.envelopeSenderDevice(sealed);
+  // Always re-read the sender's key: a revoked device must not start a call.
+  if (sd) deviceById.delete(sd);
+  await loadSenderDevices([sd]);
+  return callEnv.openDescription({
+    signalId, role, sealed,
+    senderEmail: String(peerEmail).trim().toLowerCase(),
+    myDevice: me.device,
+    senderDeviceRecord: sd ? deviceById.get(sd) || null : null,
+  });
+}
+
+export { callCode } from './callEnvelope';

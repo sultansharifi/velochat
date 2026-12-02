@@ -28,6 +28,8 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
   const [muted, setMuted] = useState(false);
   const [videoOff, setVideoOff] = useState(false);
   const [signalId, setSignalId] = useState(null);
+  const [callCode, setCallCode] = useState(null);
+  const answerOpeningRef = useRef(false);
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
   const localVideoRef = useRef(null);
@@ -97,6 +99,7 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
       if (pc.connectionState === 'connected') {
         clearTimeout(ringTimerRef.current);
         setStatus('active');
+        setCallCode(client.e2ee.callCode(pc.localDescription?.sdp, pc.remoteDescription?.sdp));
       }
       if (pc.connectionState === 'failed') {
         const why = describeCandidates(writerRef.current?.types || [], lastSignalRef.current?.callee_ice);
@@ -138,14 +141,27 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
 
     const callee = (contactEmail || '').trim().toLowerCase();
     if (!callee) throw new Error('This chat has no one else to call.');
+    // The offer (with this side's DTLS fingerprint) is end-to-end encrypted
+    // to the callee's devices, bound to this call's id.
+    const newSignalId = crypto.randomUUID();
+    let sealedOffer;
+    try {
+      sealedOffer = await client.e2ee.sealCallDescription({
+        signalId: newSignalId, role: 'offer', peerEmail: callee, description: pc.localDescription,
+      });
+    } catch (err) {
+      if (err?.emails) throw new Error(`${contactName || callee} has to open the updated app before you can call them.`);
+      throw err;
+    }
     const signal = await client.entities.CallSignal.create({
+      id: newSignalId,
       caller_email: (currentUser.email || '').toLowerCase(),
       callee_email: callee,
       caller_name: currentUser.full_name || currentUser.email,
       callee_name: contactName,
       call_type: type,
       status: 'pending',
-      offer_sdp: JSON.stringify(pc.localDescription),
+      offer_sdp: sealedOffer,
     });
     signalIdRef.current = signal.id;
     writer.enable();
@@ -181,8 +197,19 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
         setTimeout(onEnd, 1500);
         return;
       }
-      if (s.answer_sdp && !pc.remoteDescription) {
-        await pc.setRemoteDescription(JSON.parse(s.answer_sdp));
+      if (s.answer_sdp && !pc.remoteDescription && !answerOpeningRef.current) {
+        answerOpeningRef.current = true;
+        let answer;
+        try {
+          answer = await client.e2ee.openCallDescription({
+            signalId: signal.id, role: 'answer', peerEmail: callee, sealed: s.answer_sdp,
+          });
+        } catch (err) {
+          console.warn('[calls] answer failed the end-to-end check', err?.code || err?.message);
+          fail('The answer to this call could not be verified, so the call was stopped for your safety.');
+          return;
+        }
+        await pc.setRemoteDescription(answer);
       }
       if (s.callee_ice && pc.remoteDescription) {
         for (const candidate of JSON.parse(s.callee_ice)) {
@@ -271,6 +298,12 @@ export default function CallModal({ type, contactName, contactEmail, currentUser
           {error && <p className="text-red-300 text-sm text-center max-w-xs px-4">{error}</p>}
           {!error && notice && <p className="text-amber-200 text-sm text-center max-w-xs px-4">{notice}</p>}
         </div>
+      )}
+
+      {status === 'active' && callCode && (
+        <p className="absolute top-6 right-4 z-20 text-white/80 text-xs px-3 py-1 rounded-full bg-black/60" title="Both phones show the same code when nobody is listening in. Read it aloud to check.">
+          🔒 Call code {callCode}
+        </p>
       )}
 
       {/* Local video pip */}

@@ -14,10 +14,18 @@ stop-gap so the live V1 app stops storing readable messages.
 | Chat list preview | message text | fixed label `Encrypted message` |
 | Messages sent before this change | readable | **still readable** (marked with an open-lock icon in the app) |
 | Server notices ("X added Y", "X left") | readable | readable (written by database functions) |
-| Who talks to whom, when, message sizes, group names/photos, profiles, stories, call signalling | readable | readable (metadata, not covered) |
+| Call offer/answer (SDP, including the DTLS fingerprint) | readable, so the server could swap it and sit in the middle of a call | encrypted to the other person's devices and bound to the call id; a forged or replayed offer/answer stops the call |
+| Who talks to whom, when, message sizes, group names/photos, profiles, stories, call ICE candidates (TURN relay addresses) | readable | readable (metadata, not covered) |
 
-Calls were already encrypted between the two phones by WebRTC (DTLS-SRTP);
-the call set-up messages still pass through Supabase and are not covered.
+Call audio and video are encrypted between the two phones by WebRTC
+(DTLS-SRTP). The offer/answer that carries each phone's DTLS fingerprint is
+sealed with the message envelope (`src/lib/e2ee/callEnvelope.js`, tests
+`scripts/call-signaling.test.mjs`), so neither Supabase nor Cloudflare TURN
+can swap it without the call failing. Both phones also show a **call code**
+(3 groups of 4 digits) derived from both DTLS fingerprints: it matches on
+both sides only when nobody is in the middle, even if the key directory
+were compromised. Read it aloud to check. ICE candidates stay readable: they
+only hold TURN relay addresses, and a fake candidate cannot pass DTLS.
 
 ## Design
 
