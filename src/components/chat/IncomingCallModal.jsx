@@ -28,6 +28,7 @@ export default function IncomingCallModal({ signal, onClose }) {
   const [muted, setMuted] = useState(false);
   const [videoOff, setVideoOff] = useState(false);
   const [duration, setDuration] = useState(0);
+  const [callCode, setCallCode] = useState(null);
 
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -100,8 +101,21 @@ export default function IncomingCallModal({ signal, onClose }) {
   const handleAccept = async () => {
     setError('');
     setPhase('connecting');
-    let step = 'camera/microphone';
+    let step = 'checking call';
     try {
+      // The offer is end-to-end encrypted by the caller's device and bound to
+      // this call. A forged or swapped offer is refused before anything starts.
+      let offer;
+      try {
+        offer = await client.e2ee.openCallDescription({
+          signalId: signal.id, role: 'offer', peerEmail: signal.caller_email, sealed: signal.offer_sdp,
+        });
+      } catch (err) {
+        console.warn('[calls] offer failed the end-to-end check', err?.code || err?.message);
+        throw new Error('This call could not be verified as coming from this contact, so it was not answered.');
+      }
+
+      step = 'camera/microphone';
       const { stream, notice: mediaNotice } = await getCallMedia(signal.call_type);
       localStreamRef.current = stream;
       setNotice(mediaNotice);
@@ -123,7 +137,10 @@ export default function IncomingCallModal({ signal, onClose }) {
         },
       });
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') setPhase('active');
+        if (pc.connectionState === 'connected') {
+          setPhase('active');
+          setCallCode(client.e2ee.callCode(pc.localDescription?.sdp, pc.remoteDescription?.sdp));
+        }
         if (pc.connectionState === 'failed') {
           const why = describeCandidates(writerRef.current?.types || [], lastCallerIceRef.current);
           console.warn('[calls] connection failed;', why);
@@ -148,7 +165,7 @@ export default function IncomingCallModal({ signal, onClose }) {
       if (fresh.status === 'ended' || fresh.status === 'rejected') { doCleanup(); onClose(); return; }
 
       step = 'reading call';
-      await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(fresh.offer_sdp)));
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
       // Attach to the transceivers the offer created; kinds we lack stay receive-only.
       addLocalTracks(pc, stream, signal.call_type);
       allowVideoSending(pc, signal.call_type);
@@ -159,8 +176,11 @@ export default function IncomingCallModal({ signal, onClose }) {
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
+      const sealedAnswer = await client.e2ee.sealCallDescription({
+        signalId: signal.id, role: 'answer', peerEmail: signal.caller_email, description: pc.localDescription,
+      });
       await client.entities.CallSignal.update(signal.id, {
-        answer_sdp: JSON.stringify(pc.localDescription),
+        answer_sdp: sealedAnswer,
         status: 'active',
       });
 
@@ -286,6 +306,11 @@ export default function IncomingCallModal({ signal, onClose }) {
             <h2 className="text-white text-2xl font-semibold">{callerName}</h2>
             <p className="text-white/70 text-sm mt-1">{phase === 'connecting' ? 'Connecting...' : fmt(duration)}</p>
             {notice && <p className="text-amber-200 text-xs mt-2 max-w-xs mx-auto">{notice}</p>}
+            {phase === 'active' && callCode && (
+              <p className="text-white/80 text-xs mt-2" title="Both phones show the same code when nobody is listening in. Read it aloud to check.">
+                🔒 Call code {callCode}
+              </p>
+            )}
           </div>
         </div>
 

@@ -32,6 +32,11 @@ export async function ready() {
   return sodium;
 }
 
+/** The libsodium instance (call ready() first). */
+export function sodiumInstance() {
+  return sodium;
+}
+
 const b64 = (bytes) => sodium.to_base64(bytes, sodium.base64_variants.ORIGINAL);
 const unb64 = (text) => sodium.from_base64(String(text), sodium.base64_variants.ORIGINAL);
 const utf8 = (text) => sodium.from_string(String(text));
