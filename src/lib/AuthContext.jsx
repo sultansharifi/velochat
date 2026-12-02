@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
 import { client } from '@/api/client';
+import * as e2ee from '@/lib/e2ee';
 
 const AuthContext = createContext();
 
@@ -14,6 +15,8 @@ export const AuthProvider = ({ children }) => {
       const currentUser = await client.auth.me();
       setUser(currentUser);
       setIsAuthenticated(true);
+      // Create or load this device's encryption keys (never blocks sign-in).
+      e2ee.init(currentUser).catch(() => {});
       setAuthError(null);
     } catch (error) {
       setUser(null);

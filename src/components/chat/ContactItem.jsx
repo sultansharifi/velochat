@@ -1,3 +1,4 @@
+import { Lock } from 'lucide-react';
 import { format, isToday, isYesterday } from 'date-fns';
 import { MediaImg } from '@/lib/media';
 
@@ -63,6 +64,7 @@ export default function ContactItem({ conversation, isActive, onClick, currentUs
         <div className="flex items-center justify-between mt-0.5">
           <p className={`text-sm truncate ${hasUnread ? 'text-foreground font-medium' : 'text-muted-foreground'}`}>
             {isLastFromMe && <span className="text-primary text-xs">You: </span>}
+            {conversation.last_message === 'Encrypted message' && <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />}
             {conversation.last_message || 'No messages yet'}
           </p>
           {hasUnread && (

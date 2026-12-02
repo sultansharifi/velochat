@@ -43,18 +43,17 @@ export default function NewGroupDialog({ open, onClose, currentUser, onCreated }
       participant_emails: allEmails,
       participant_names: allNames,
       invite_link: inviteLink,
-      last_message: 'Group created',
+      last_message: '',
       last_message_time: new Date().toISOString(),
       last_sender_email: currentUser.email,
     });
-    // Post a system message
-    await client.entities.Message.create({
-      conversation_id: group.id,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content: `${currentUser.full_name || currentUser.email} created the group "${groupName.trim()}"`,
-      message_type: 'text',
-      read_by: [currentUser.email],
+    // First message, encrypted like every other (members who have not opened
+    // the updated app yet simply cannot read it).
+    await client.chat.send(group, {
+      kind: 'text',
+      text: `${currentUser.full_name || currentUser.email} created the group "${groupName.trim()}"`,
+    }, { senderName: currentUser.full_name || currentUser.email }).catch((err) => {
+      console.error('[group] first message failed', err);
     });
     setLoading(false);
     onCreated(group.id);

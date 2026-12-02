@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { decryptedMediaUrl } from '@/lib/e2ee';
 
 export const STORAGE_BUCKET = 'uploads';
 const SIGNED_URL_TTL_SECONDS = 60 * 10;
@@ -45,20 +46,51 @@ export function useMediaUrl(value) {
   return url;
 }
 
-export function MediaImg({ value, ...props }) {
-  const url = useMediaUrl(value);
+// End-to-end encrypted attachment: downloaded as ciphertext, decrypted on
+// this device, shown from a local blob: URL.
+export function useDecryptedUrl(file) {
+  const [state, setState] = useState({ url: null, failed: false });
+  const path = file?.path;
+  useEffect(() => {
+    let cancelled = false;
+    setState({ url: null, failed: false });
+    if (!path) return undefined;
+    decryptedMediaUrl(file)
+      .then((url) => { if (!cancelled) setState({ url, failed: false }); })
+      .catch(() => { if (!cancelled) setState({ url: null, failed: true }); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
+  return state;
+}
+
+function useAnyMediaUrl(value, file) {
+  const plain = useMediaUrl(file ? null : value);
+  const enc = useDecryptedUrl(file);
+  return file ? enc : { url: plain, failed: false };
+}
+
+function Failed() {
+  return <span className="block px-3 py-2 text-xs text-muted-foreground italic">Could not decrypt this file</span>;
+}
+
+export function MediaImg({ value, file = undefined, ...props }) {
+  const { url, failed } = useAnyMediaUrl(value, file);
+  if (failed) return <Failed />;
   if (!url) return null;
   return <img src={url} {...props} />;
 }
 
-export function MediaVideo({ value, ...props }) {
-  const url = useMediaUrl(value);
+export function MediaVideo({ value, file = undefined, ...props }) {
+  const { url, failed } = useAnyMediaUrl(value, file);
+  if (failed) return <Failed />;
   if (!url) return null;
   return <video src={url} {...props} />;
 }
 
-export function MediaAudio({ value, ...props }) {
-  const url = useMediaUrl(value);
+export function MediaAudio({ value, file = undefined, ...props }) {
+  const { url, failed } = useAnyMediaUrl(value, file);
+  if (failed) return <Failed />;
   if (!url) return null;
   return <audio src={url} {...props} />;
 }

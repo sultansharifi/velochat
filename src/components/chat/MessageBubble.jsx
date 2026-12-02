@@ -1,8 +1,8 @@
 import { useState, useRef } from 'react';
 import { format } from 'date-fns';
-import { Check, CheckCheck, Clock, Mic, ChevronDown, Reply, Pin, PinOff, Copy } from 'lucide-react';
+import { Check, CheckCheck, Clock, Mic, ChevronDown, Reply, Pin, PinOff, Copy, LockOpen } from 'lucide-react';
 import { MediaImg, MediaVideo, MediaAudio } from '@/lib/media';
-import { messagePreview } from '@/lib/messageStatus';
+import { messagePreview, e2eeFailureText } from '@/lib/messageStatus';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 
 const menuItemClass =
@@ -61,9 +61,19 @@ export default function MessageBubble({
   const touch = useRef(null);
   const time = message.created_date ? format(new Date(message.created_date), 'HH:mm') : '';
   const isTemp = typeof message.id === 'string' && message.id.startsWith('temp-');
+  // Encrypted attachments carry their key in `file`; old plain ones only a path.
+  const encrypted = message.e2ee_state === 'ok';
+  const media = encrypted ? { file: message.file, value: null } : { value: message.file_url };
+  const hasMedia = encrypted ? !!message.file : !!message.file_url;
+  const failure = e2eeFailureText(message);
 
   const Meta = () => (
     <span className="inline-flex items-center gap-0.5 ml-2 float-right mt-1 -mb-0.5">
+      {message.e2ee_state === 'plain' && (
+        <span title="Not end-to-end encrypted (sent before encryption was added)">
+          <LockOpen aria-label="Not end-to-end encrypted" className="w-3 h-3 text-muted-foreground" />
+        </span>
+      )}
       {isPinned && <Pin aria-label="Pinned" className="w-3 h-3 text-muted-foreground rotate-45" />}
       <span className="text-[10px] text-muted-foreground leading-none">{time}</span>
       {isOwn && <StatusTicks status={status} />}
@@ -112,12 +122,12 @@ export default function MessageBubble({
 
   return (
     <>
-      {fullscreen && message.file_url && (
+      {fullscreen && hasMedia && (
         <div
           className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center"
           onClick={() => setFullscreen(false)}
         >
-          <MediaImg value={message.file_url} alt="" className="max-w-full max-h-full object-contain" />
+          <MediaImg {...media} alt="" className="max-w-full max-h-full object-contain" />
         </div>
       )}
       <div
@@ -204,37 +214,43 @@ export default function MessageBubble({
             </div>
           )}
 
-          {message.message_type === 'image' && message.file_url && (
+          {message.message_type === 'image' && hasMedia && (
             <MediaImg
-              value={message.file_url}
+              {...media}
               alt="Shared image"
               className="block max-w-full cursor-pointer hover:opacity-90 transition-opacity"
               style={{ maxHeight: '280px', objectFit: 'cover', width: '100%' }}
               onClick={() => setFullscreen(true)}
             />
           )}
-          {message.message_type === 'video' && message.file_url && (
+          {message.message_type === 'video' && hasMedia && (
             <MediaVideo
-              value={message.file_url}
+              {...media}
               controls
               className="block max-w-full"
               style={{ maxHeight: '280px' }}
             />
           )}
-          {message.message_type === 'audio' && message.file_url && (
+          {message.message_type === 'audio' && hasMedia && (
             <div className="flex items-center gap-2 px-3 pt-2">
               <Mic className="w-4 h-4 text-primary flex-shrink-0" />
-              <MediaAudio value={message.file_url} controls className="h-7" style={{ maxWidth: '180px' }} />
+              <MediaAudio {...media} controls className="h-7" style={{ maxWidth: '180px' }} />
             </div>
           )}
           <div className="px-3 pt-1.5 pb-1.5">
-            {message.content && (
+            {failure && (
+              <p className="text-sm italic text-muted-foreground">
+                {failure}
+                <Meta />
+              </p>
+            )}
+            {!failure && message.content && (
               <p className="text-sm leading-relaxed whitespace-pre-wrap break-words" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>
                 {message.content}
                 <Meta />
               </p>
             )}
-            {!message.content && <Meta />}
+            {!failure && !message.content && <Meta />}
           </div>
         </div>
       </div>

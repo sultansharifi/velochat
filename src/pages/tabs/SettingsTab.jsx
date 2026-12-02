@@ -28,7 +28,14 @@ export default function SettingsTab({ currentUser }) {
     document.documentElement.classList.toggle('dark', next);
   };
 
-  const handleLogout = () => client.auth.logout();
+  // Signing out deletes this device's encryption key (see src/lib/e2ee).
+  const handleLogout = () => {
+    const okToLeave = window.confirm(
+      'Log out?\n\nFor your safety this device\'s encryption key is deleted. After you sign in again, '
+      + 'encrypted messages received before now cannot be read on this device.'
+    );
+    if (okToLeave) client.auth.logout();
+  };
 
   const handleDeleteAccount = async () => {
     await client.auth.updateMe({ deleted: true });

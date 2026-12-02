@@ -28,6 +28,8 @@ export function messageStatus(message, participantEmails) {
 // Short one-line preview of a message, used in reply quotes and the pin bar.
 export function messagePreview(message) {
   if (!message) return '';
+  const failed = e2eeFailureText(message);
+  if (failed) return failed;
   const text = String(message.content || '').replace(/\s+/g, ' ').trim();
   if (text) return text.length > 120 ? `${text.slice(0, 117)}…` : text;
   switch (message.message_type) {
@@ -35,5 +37,23 @@ export function messagePreview(message) {
     case 'video': return '🎥 Video';
     case 'audio': return '🎤 Voice message';
     default: return '';
+  }
+}
+
+// Why an encrypted message cannot be shown, or null if it can.
+export function e2eeFailureText(message) {
+  switch (message?.e2ee_state) {
+    case undefined:
+    case 'ok':
+    case 'plain':
+      return null;
+    case 'not_for_this_device':
+      return '🔒 Sent before this device was set up, so it cannot be read here';
+    case 'no_device_key':
+      return '🔒 Encryption is not ready on this device yet';
+    case 'unknown_sender_device':
+      return '🔒 Waiting for the sender\'s key…';
+    default:
+      return '⚠️ This message could not be verified and was hidden';
   }
 }
