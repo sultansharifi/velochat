@@ -124,3 +124,33 @@ pub struct MlsMembers {
     pub account_id: Uuid,
     pub devices: Vec<MlsMember>,
 }
+
+/// Recipient accounts per group send (server limit).
+pub const MAX_GROUP_ACCOUNTS: usize = 100;
+/// Recipient devices per group send (server limit).
+pub const MAX_GROUP_DEVICES: usize = 500;
+
+/// One member account and the devices that should get a group message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupRecipient {
+    pub account: Uuid,
+    pub devices: Vec<Uuid>,
+}
+
+/// Marks a group send as an MLS commit made in `epoch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupCommit {
+    pub epoch: i64,
+    /// SHA-256 of the next epoch's group token.
+    pub next_token_hash: [u8; 32],
+}
+
+/// Why one member's devices did not match. `gone` means the account no
+/// longer exists and should be removed from the group.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GroupMismatch {
+    pub account: Uuid,
+    pub missing_devices: Vec<Uuid>,
+    pub extra_devices: Vec<Uuid>,
+    pub gone: bool,
+}

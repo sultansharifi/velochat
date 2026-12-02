@@ -33,9 +33,9 @@ mod types;
 pub use types::*;
 
 /// Header carrying the MLS-derived group token (see server `delivery_api`).
-pub const GROUP_TOKEN_HEADER: &str = "x-velochat-group-token";
+pub const GROUP_TOKEN_HEADER: &str = "group-token";
 /// Header carrying a recipient's unidentified access key.
-pub const ACCESS_KEY_HEADER: &str = "x-velochat-access-key";
+pub const ACCESS_KEY_HEADER: &str = "unidentified-access-key";
 /// Context string the server expects in refresh proofs (`server::pop`).
 pub const REFRESH_CONTEXT: &[u8] = b"velochat-refresh-v1\0";
 
@@ -51,6 +51,15 @@ pub enum Error {
         missing: Vec<Uuid>,
         extra: Vec<Uuid>,
     },
+    /// A group send named the wrong devices for some members. Nothing was
+    /// delivered and the epoch did not change; fix the list and resend.
+    #[error("group device list changed")]
+    GroupMismatch { accounts: Vec<GroupMismatch> },
+    /// The group moved past this sender's epoch: a commit made in an older
+    /// epoch, or any send with the previous epoch's token. Nothing was
+    /// delivered; process pending messages, then retry on the new epoch.
+    #[error("stale group epoch")]
+    StaleEpoch { epoch: i64 },
     /// No valid session any more (refresh failed or was never possible).
     /// The app must sign in again with the passkey.
     #[error("signed out")]
@@ -679,6 +688,106 @@ impl Client {
     }
 
     // ------------------------------------------------------------------
+    // Groups (MLS delivery)
+    // ------------------------------------------------------------------
+
+    /// Register a new group id with the hash of its epoch-0 group token.
+    /// Needs a signed-in device; the server learns only that this account
+    /// created some group. Not retried: a lost response shows up as
+    /// `Api { status: 409, code: "group_exists" }` on a second try.
+    pub async fn create_group(&self, group_id: &[u8], token_hash: &[u8; 32]) -> Result<()> {
+        check_group_id(group_id)?;
+        let body = serde_json::json!({
+            "group_id": B64.encode(group_id),
+            "token_hash": B64.encode(token_hash),
+        });
+        self.call::<Value>(
+            Method::POST,
+            "v1/groups",
+            Auth::Bearer,
+            Repeat::Never,
+            Body::Json(body),
+            &[],
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Send one MLS message to every listed member device and return the
+    /// group's epoch after it. No account credentials are sent: `token` (the
+    /// epoch's MLS exporter secret) is the authorisation, so the server does
+    /// not learn which member wrote.
+    ///
+    /// For a commit, pass the epoch it was made in and the SHA-256 of the
+    /// next epoch's token; the server then moves the group forward. Commits
+    /// are not retried (a lost success would make the retry stale); plain
+    /// messages are, since `idempotency_key` stores them only once.
+    pub async fn group_send(
+        &self,
+        group_id: &[u8],
+        token: &[u8; 32],
+        commit: Option<GroupCommit>,
+        payload: &[u8],
+        idempotency_key: &[u8],
+        recipients: &[GroupRecipient],
+    ) -> Result<i64> {
+        check_group_id(group_id)?;
+        if !(16..=32).contains(&idempotency_key.len()) {
+            return Err(Error::Invalid("idempotency key must be 16..=32 bytes"));
+        }
+        if payload.is_empty() {
+            return Err(Error::Invalid("empty payload"));
+        }
+        let devices: usize = recipients.iter().map(|r| r.devices.len()).sum();
+        if recipients.is_empty()
+            || recipients.len() > MAX_GROUP_ACCOUNTS
+            || devices > MAX_GROUP_DEVICES
+            || recipients.iter().any(|r| r.devices.is_empty())
+        {
+            return Err(Error::Invalid("group recipients"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        if !recipients.iter().all(|r| seen.insert(r.account)) {
+            return Err(Error::Invalid("duplicate group recipient"));
+        }
+        let mut body = serde_json::json!({
+            "payload": B64.encode(payload),
+            "idempotency_key": B64.encode(idempotency_key),
+            "recipients": recipients.iter().map(|r| serde_json::json!({
+                "account": r.account,
+                "devices": r.devices,
+            })).collect::<Vec<_>>(),
+        });
+        if let Some(c) = &commit {
+            if c.epoch < 0 {
+                return Err(Error::Invalid("negative epoch"));
+            }
+            body["commit_epoch"] = c.epoch.into();
+            body["next_token_hash"] = B64.encode(c.next_token_hash).into();
+        }
+        #[derive(Deserialize)]
+        struct Sent {
+            epoch: i64,
+        }
+        let token = Zeroizing::new(B64.encode(token));
+        let r: Sent = self
+            .call(
+                Method::POST,
+                &format!("v1/groups/{}/messages", B64.encode(group_id)),
+                Auth::None,
+                if commit.is_some() {
+                    Repeat::Never
+                } else {
+                    Repeat::Safe
+                },
+                Body::Json(body),
+                &[(GROUP_TOKEN_HEADER, token.to_string())],
+            )
+            .await?;
+        Ok(r.epoch)
+    }
+
+    // ------------------------------------------------------------------
     // Transport
     // ------------------------------------------------------------------
 
@@ -761,12 +870,21 @@ impl Client {
                     return Err(Error::SignedOut);
                 }
                 Ok((StatusCode::CONFLICT, bytes)) => {
-                    if let Ok(m) = serde_json::from_slice::<MismatchJson>(&bytes) {
-                        if m.error == "device_mismatch" {
-                            return Err(Error::DeviceMismatch {
-                                missing: m.missing_devices,
-                                extra: m.extra_devices,
-                            });
+                    if let Ok(m) = serde_json::from_slice::<ConflictJson>(&bytes) {
+                        match (m.error.as_str(), m.accounts, m.epoch) {
+                            ("device_mismatch", Some(accounts), _) => {
+                                return Err(Error::GroupMismatch { accounts });
+                            }
+                            ("device_mismatch", None, _) => {
+                                return Err(Error::DeviceMismatch {
+                                    missing: m.missing_devices,
+                                    extra: m.extra_devices,
+                                });
+                            }
+                            ("stale_epoch", _, Some(epoch)) => {
+                                return Err(Error::StaleEpoch { epoch });
+                            }
+                            _ => {}
                         }
                     }
                     return Err(api_error(StatusCode::CONFLICT, &bytes));
@@ -843,6 +961,15 @@ impl Client {
     }
 }
 
+/// Group ids are 16..=64 random bytes chosen by the creator.
+fn check_group_id(id: &[u8]) -> Result<()> {
+    if (16..=64).contains(&id.len()) {
+        Ok(())
+    } else {
+        Err(Error::Invalid("group id must be 16..=64 bytes"))
+    }
+}
+
 fn api_error(status: StatusCode, bytes: &[u8]) -> Error {
     #[derive(Deserialize)]
     struct E {
@@ -895,10 +1022,12 @@ struct AckJson {
 }
 
 #[derive(Deserialize)]
-struct MismatchJson {
+struct ConflictJson {
     error: String,
     #[serde(default)]
     missing_devices: Vec<Uuid>,
     #[serde(default)]
     extra_devices: Vec<Uuid>,
+    accounts: Option<Vec<GroupMismatch>>,
+    epoch: Option<i64>,
 }
