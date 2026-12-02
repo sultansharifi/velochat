@@ -8,26 +8,26 @@
 begin;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
-insert into public.messages (conversation_id, sender_email, sender_name, content, read_by)
-  values ('11111111-1111-1111-1111-111111111111', 'bob@example.test', 'Bob', 'hi', array['bob@example.test']);
-select 'OK P01 inserted=' || count(*) from public.messages where content = 'hi';
+insert into public.messages (conversation_id, sender_email, sender_name, content, e2ee, read_by)
+  values ('11111111-1111-1111-1111-111111111111', 'bob@example.test', 'Bob', '', '{"v":1,"p01":1}', array['bob@example.test']);
+select 'OK P01 inserted=' || count(*) from public.messages where e2ee like '%p01%';
 rollback;
 
 \echo '--- P02 member sends media stored in their own folder'
 begin;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
-insert into public.messages (conversation_id, sender_email, content, message_type, file_url)
-  values ('11111111-1111-1111-1111-111111111111', 'bob@example.test', '', 'image',
-          '00000000-0000-0000-0000-00000000000b/7b0d6c2e-1d1a-4a39-9d8c-1b0c4f1f9a01.jpg');
-select 'OK P02 inserted=' || count(*) from public.messages where message_type = 'image';
+insert into public.messages (conversation_id, sender_email, content, message_type, e2ee, file_url)
+  values ('11111111-1111-1111-1111-111111111111', 'bob@example.test', '', 'text', '{"v":1}',
+          '00000000-0000-0000-0000-00000000000b/7b0d6c2e-1d1a-4a39-9d8c-1b0c4f1f9a01.bin');
+select 'OK P02 inserted=' || count(*) from public.messages where file_url like '%.bin';
 rollback;
 
 \echo '--- P03 member updates last message preview as themselves'
 begin;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
-update public.conversations set last_message = 'hi', last_message_time = now(), last_sender_email = 'bob@example.test'
+update public.conversations set last_message = 'Encrypted message', last_message_time = now(), last_sender_email = 'bob@example.test'
   where id = '11111111-1111-1111-1111-111111111111';
 reset role;
 select 'OK P03 last_sender=' || last_sender_email from public.conversations where id = '11111111-1111-1111-1111-111111111111';
@@ -227,9 +227,9 @@ rollback;
 begin;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
-insert into public.messages (id, conversation_id, sender_email, sender_name, content, read_by, delivered_to)
+insert into public.messages (id, conversation_id, sender_email, sender_name, content, e2ee, read_by, delivered_to)
   values ('55555555-5555-5555-5555-555555555555', '22222222-2222-2222-2222-222222222222',
-          'alice@example.test', 'Alice', 'tick test', array['alice@example.test','bob@example.test'], array['bob@example.test']);
+          'alice@example.test', 'Alice', '', '{"v":1}', array['alice@example.test','bob@example.test'], array['bob@example.test']);
 select 'OK P10 sent read_by=' || array_to_string(read_by, ',') || ' delivered=' || cardinality(delivered_to)
   from public.messages where id = '55555555-5555-5555-5555-555555555555';
 select public.mark_messages_delivered() >= 0;
@@ -269,4 +269,19 @@ select cardinality(public.set_message_pinned('22222222-2222-2222-2222-2222222222
 select 'OK P12 pins=' || cardinality(pinned_message_ids) || ' oldest_dropped=' || not ('44444444-4444-4444-4444-444444444444' = any(pinned_message_ids))
   from public.conversations where id = '22222222-2222-2222-2222-222222222222';
 select 'OK P12 after_unpin=' || cardinality(public.set_message_pinned('22222222-2222-2222-2222-222222222222', '66666666-0000-0000-0000-000000000003', false));
+rollback;
+
+\echo '--- P13 E2EE: register a device key, see own and contacts'' keys, revoke'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"Alice@example.test"}';
+select public.register_e2ee_device(encode(decode(repeat('aa', 32), 'hex'), 'base64')) is not null;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+select public.register_e2ee_device(encode(decode(repeat('bb', 32), 'hex'), 'base64')) is not null;
+select 'OK P13 bob_sees=' || string_agg(email, ',' order by email) from public.e2ee_devices;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","email":"carol@example.test"}';
+select 'OK P13 stranger_sees=' || count(*) from public.e2ee_devices;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+select public.revoke_e2ee_device(id) from public.e2ee_devices where email = 'bob@example.test';
+select 'OK P13 bob_active=' || count(*) from public.e2ee_devices where email = 'bob@example.test' and revoked_at is null;
 rollback;

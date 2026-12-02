@@ -201,3 +201,81 @@ select case when exists (select 1 from public.messages
   then 'FAIL A-STATUS outsider receipt landed in a private chat'
   else 'OK A-STATUS receipts limited to own chats' end;
 rollback;
+
+\echo '--- E01 E2EE: a client inserts a readable (plaintext) message'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+insert into public.messages (conversation_id, sender_email, content)
+  values ('22222222-2222-2222-2222-222222222222', 'bob@example.test', 'plaintext secret');
+rollback;
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+insert into public.messages (conversation_id, sender_email, content, e2ee)
+  values ('22222222-2222-2222-2222-222222222222', 'bob@example.test', 'plaintext beside ciphertext', '{"v":1}');
+rollback;
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+insert into public.messages (conversation_id, sender_email, content, message_type, e2ee)
+  values ('22222222-2222-2222-2222-222222222222', 'bob@example.test', '', 'image', '{"v":1}');
+reset role;
+select 'RESULT E01 plaintext_rows=' || count(*) from public.messages where content like 'plaintext%' or message_type = 'image';
+rollback;
+
+\echo '--- E02 E2EE: chat-list preview with message text'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+update public.conversations set last_message = 'my secret', last_sender_email = 'bob@example.test'
+  where id = '22222222-2222-2222-2222-222222222222';
+rollback;
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000c","email":"carol@example.test"}';
+insert into public.conversations (participant_emails, participant_names, last_message)
+  values (array['carol@example.test','alice@example.test'], array['Carol','Alice'], 'my secret');
+reset role;
+select 'RESULT E02 leaked_previews=' || count(*) from public.conversations where last_message = 'my secret';
+rollback;
+
+\echo '--- E03 E2EE: write the key directory directly / bad keys / someone else''s device'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
+insert into public.e2ee_devices (user_id, email, public_key)
+  values ('00000000-0000-0000-0000-00000000000a', 'alice@example.test', encode(decode(repeat('ee', 32), 'hex'), 'base64'));
+rollback;
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
+select public.register_e2ee_device('not-a-key');
+rollback;
+begin;
+reset role;
+insert into public.e2ee_devices (id, user_id, email, public_key)
+  values ('66666666-6666-6666-6666-666666666666', '00000000-0000-0000-0000-00000000000a', 'alice@example.test', encode(decode(repeat('aa', 32), 'hex'), 'base64'));
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
+select public.revoke_e2ee_device('66666666-6666-6666-6666-666666666666');
+update public.e2ee_devices set public_key = encode(decode(repeat('ee', 32), 'hex'), 'base64') where id = '66666666-6666-6666-6666-666666666666';
+rollback;
+begin;
+reset role;
+insert into public.e2ee_devices (id, user_id, email, public_key)
+  values ('66666666-6666-6666-6666-666666666666', '00000000-0000-0000-0000-00000000000a', 'alice@example.test', encode(decode(repeat('aa', 32), 'hex'), 'base64'));
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
+select public.revoke_e2ee_device('66666666-6666-6666-6666-666666666666');
+reset role;
+select 'RESULT E03 alice_key_intact=' || (revoked_at is null and public_key = encode(decode(repeat('aa', 32), 'hex'), 'base64'))
+  from public.e2ee_devices where id = '66666666-6666-6666-6666-666666666666';
+rollback;
+
+\echo '--- E04 E2EE: more than 10 active devices'
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000ee","email":"mallory@example.test"}';
+select count(public.register_e2ee_device(encode(decode(lpad(to_hex(g), 64, '0'), 'hex'), 'base64'))) from generate_series(1, 11) g;
+rollback;

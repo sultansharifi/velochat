@@ -67,10 +67,19 @@ try {
     conversation_id: conversationId,
     sender_email: first.email,
     sender_name: first.name,
-    content: 'Smoke test message',
+    content: '',
+    e2ee: '{"v":1,"smoke":true}',
     read_by: [first.email],
   }).select().single());
   messageId = message.id;
+
+  // Since the V1 E2EE migration the server refuses readable messages.
+  const plain = await first.client.from('messages').insert({
+    conversation_id: conversationId,
+    sender_email: first.email,
+    content: 'Smoke test plaintext',
+  });
+  assert(plain.error, 'Server accepted a plaintext message.');
 
   const secondMessages = unwrap(await second.client.from('messages').select('*').eq('conversation_id', conversationId));
   assert(secondMessages.length === 1 && secondMessages[0].id === messageId, 'Participant could not read the message.');

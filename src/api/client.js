@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
 import { STORAGE_BUCKET } from '@/lib/media';
+import * as e2ee from '@/lib/e2ee';
 
 const MIME_EXTENSIONS = {
   'image/jpeg': 'jpg',
@@ -169,8 +170,25 @@ messageEntity.page = async (conversationId, { before = undefined, limit = 100 } 
     .order('id', { ascending: false })
     .limit(limit);
   if (before) query = query.lt('created_date', before);
-  return unwrap(await query) || [];
+  return e2ee.decryptRows(unwrap(await query) || []);
 };
+
+// Every message read through the app is decrypted on this device first.
+// Rows keep their server fields; `content`, `message_type` and `file` are
+// replaced by the decrypted values and `e2ee_state` says what happened
+// ('ok', 'plain' for old unencrypted rows, or why it could not be read).
+const rawMessageFilter = messageEntity.filter;
+messageEntity.filter = async (...args) => e2ee.decryptRows(await rawMessageFilter(...args));
+const rawMessageGet = messageEntity.get;
+messageEntity.get = async (id) => e2ee.decryptRow(await rawMessageGet(id));
+messageEntity.list = async () => { throw new Error('Use page() for messages'); };
+messageEntity.subscribe = (callback) => subscribeTable('messages', (event) => {
+  if (event.type === 'delete') { callback(event); return; }
+  e2ee.decryptRow(event.data).then((data) => callback({ ...event, data }));
+});
+// Plain inserts are refused by the server; use client.chat.send().
+messageEntity.create = async () => { throw new Error('Messages must be sent with client.chat.send()'); };
+messageEntity.update = async () => { throw new Error('Messages cannot be edited'); };
 
 async function loadCurrentUser() {
   const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -262,6 +280,9 @@ const auth = {
   },
 
   async logout(redirectTo) {
+    // This device's private key is deleted and its public key revoked, so a
+    // shared computer keeps nothing readable after sign-out.
+    await e2ee.forgetThisDevice();
     await supabase.auth.signOut();
     sessionStorage.removeItem('chat_verified');
     if (redirectTo && typeof window !== 'undefined') window.location.href = redirectTo;
@@ -321,6 +342,36 @@ const users = {
 // WhatsApp-style receipts and pins. Status is written only through these
 // server functions, which check chat membership.
 const chat = {
+  /**
+   * Encrypt on this device and send. Returns the stored row, decrypted.
+   * @param {object} conversation  the chat row (id, is_group, participant_emails)
+   * @param {{ kind: 'text'|'image'|'video'|'audio', text?: string, file?: object, duration?: number }} payload
+   * @param {{ senderName?: string, replyToId?: string|null }} [opts]
+   */
+  async send(conversation, payload, { senderName, replyToId } = {}) {
+    const { data: userData } = await supabase.auth.getUser();
+    const me = userData?.user;
+    if (!me) throw new Error('Not authenticated');
+    const { id, e2ee: envelope, unreadableBy } = await e2ee.encryptForConversation(conversation, payload);
+    const row = unwrap(await supabase.from('messages').insert({
+      id,
+      conversation_id: conversation.id,
+      sender_email: me.email,
+      sender_name: senderName || me.email,
+      content: '',
+      message_type: 'text',
+      e2ee: envelope,
+      file_url: payload.file?.path || null,
+      ...(replyToId ? { reply_to_id: replyToId } : {}),
+    }).select().single());
+    // The chat list only ever shows a fixed label, never the text.
+    await supabase.from('conversations').update({
+      last_message: e2ee.ENCRYPTED_PREVIEW,
+      last_message_time: new Date().toISOString(),
+      last_sender_email: me.email,
+    }).eq('id', conversation.id);
+    return { message: await e2ee.decryptRow(row), unreadableBy };
+  },
   // This device has received every message waiting for me (two grey ticks).
   async markDelivered() {
     return unwrap(await supabase.rpc('mark_messages_delivered'));
@@ -345,6 +396,11 @@ function appUrl() {
 
 export const client = {
   auth,
+  e2ee: {
+    encryptAndUpload: e2ee.encryptAndUpload,
+    safetyNumberWith: e2ee.safetyNumberWith,
+    contactKeyStatus: e2ee.contactKeyStatus,
+  },
   users,
   chat,
   integrations,

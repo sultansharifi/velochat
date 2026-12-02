@@ -13,6 +13,10 @@ import GroupMembersDialog from './GroupMembersDialog';
 import CallModal from './CallModal.jsx';
 import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
+import { toast } from '@/components/ui/use-toast';
+import { MissingKeysError } from '@/lib/e2ee';
+import EncryptionNotice from './EncryptionNotice';
+import SafetyNumberDialog from './SafetyNumberDialog';
 import { PAGE_SIZE, mergePage, olderCursor, toChronological } from '@/lib/messagePaging';
 
 export default function ChatWindow({ conversationId, conversation, currentUser, onBack }) {
@@ -41,6 +45,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
   const lastMessageId = useRef(null);
   const [showAddMember, setShowAddMember] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
+  const [showSafety, setShowSafety] = useState(false);
   const bottomRef = useRef(null);
   const pullY = useMotionValue(0);
   const myEmail = currentUser?.email?.toLowerCase();
@@ -214,6 +219,34 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
     }
   };
 
+  const senderName = currentUser?.full_name || currentUser?.email;
+
+  // Encrypted on this device before anything is sent (src/lib/e2ee).
+  const sendEncrypted = async (payload, replyToId) => {
+    try {
+      const { message, unreadableBy } = await client.chat.send(
+        { ...conversation, id: conversationId }, payload, { senderName, replyToId }
+      );
+      if (unreadableBy?.length) {
+        toast({
+          title: 'Some members cannot read this yet',
+          description: `${unreadableBy.join(', ')} must open the updated Velochat once before they can read new messages.`,
+        });
+      }
+      return message;
+    } catch (err) {
+      console.error('[chat] send failed', err);
+      toast({
+        variant: 'destructive',
+        title: 'Message not sent',
+        description: err instanceof MissingKeysError
+          ? `${err.emails.join(', ')} must open the updated Velochat once so messages can be encrypted for them.`
+          : 'Could not encrypt or send the message. Check your connection and try again.',
+      });
+      return null;
+    }
+  };
+
   const handleSend = async (content) => {
     if (sending) return;
     setSending(true);
@@ -223,96 +256,57 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
       id: tempId,
       conversation_id: conversationId,
       sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
+      sender_name: senderName,
       content,
       message_type: 'text',
+      e2ee_state: 'ok',
       read_by: [currentUser.email],
       reply_to_id: replyToId,
       created_date: new Date().toISOString(),
     };
     setMessages(prev => [...prev, optimistic]);
 
-    let msg;
-    try {
-      msg = await client.entities.Message.create({
-        conversation_id: conversationId,
-        sender_email: currentUser.email,
-        sender_name: currentUser.full_name || currentUser.email,
-        content,
-        message_type: 'text',
-        read_by: [currentUser.email],
-        ...(replyToId ? { reply_to_id: replyToId } : {}),
-      });
-    } catch (err) {
-      console.error('[chat] send failed', err);
+    const msg = await sendEncrypted({ kind: 'text', text: content }, replyToId);
+    if (!msg) {
       setMessages(prev => prev.filter(m => m.id !== tempId));
-      setSending(false);
-      return;
+    } else {
+      // The realtime event may already have added it.
+      setMessages(prev => (prev.some(m => m.id === msg.id)
+        ? prev.filter(m => m.id !== tempId)
+        : prev.map(m => m.id === tempId ? msg : m)));
     }
-
-    // Replace temp with real message (subscription may also do this, but ensure it's replaced)
-    setMessages(prev => prev.map(m => m.id === tempId ? msg : m));
-
-    await client.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
-
     setSending(false);
+  };
+
+  const addSent = (msg) => {
+    if (msg) setMessages(prev => (prev.some(m => m.id === msg.id) ? prev : [...prev, msg]));
   };
 
   const handleSendMedia = async (file, caption) => {
     const isVideo = file.type.startsWith('video/');
-    const { file_url } = await client.integrations.Core.UploadFile({ file });
-    const content = caption || (isVideo ? '🎥 Video' : '🖼 Image');
-    const msg = await client.entities.Message.create({
-      conversation_id: conversationId,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content,
-      message_type: isVideo ? 'video' : 'image',
-      file_url,
-      read_by: [currentUser.email],
-      ...replyField(),
-    });
-    setMessages(prev => [...prev, msg]);
-    await client.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
+    try {
+      const encFile = await client.e2ee.encryptAndUpload(file);
+      addSent(await sendEncrypted(
+        { kind: isVideo ? 'video' : 'image', text: caption || '', file: encFile },
+        takeReply()
+      ));
+    } catch (err) {
+      console.error('[chat] media upload failed', err);
+      toast({ variant: 'destructive', title: 'Not sent', description: 'Could not encrypt or upload the file.' });
+    }
     setPendingFile(null);
   };
 
   const handleSendVoice = async (file, duration) => {
-    const { file_url } = await client.integrations.Core.UploadFile({ file });
-    const content = `🎤 Voice message (${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')})`;
-    const msg = await client.entities.Message.create({
-      conversation_id: conversationId,
-      sender_email: currentUser.email,
-      sender_name: currentUser.full_name || currentUser.email,
-      content,
-      message_type: 'audio',
-      file_url,
-      read_by: [currentUser.email],
-      ...replyField(),
-    });
-    setMessages(prev => [...prev, msg]);
-    await client.entities.Conversation.update(conversationId, {
-      last_message: content,
-      last_message_time: new Date().toISOString(),
-      last_sender_email: currentUser.email,
-    });
+    try {
+      const encFile = await client.e2ee.encryptAndUpload(file);
+      addSent(await sendEncrypted({ kind: 'audio', text: '', file: encFile, duration }, takeReply()));
+    } catch (err) {
+      console.error('[chat] voice upload failed', err);
+      toast({ variant: 'destructive', title: 'Not sent', description: 'Could not encrypt or upload the voice message.' });
+    }
     setShowVoiceRecorder(false);
   };
-
-  // Only sent when replying, so sending still works before the database
-  // migration has been applied.
-  function replyField() {
-    const id = takeReply();
-    return id ? { reply_to_id: id } : {};
-  }
 
   // Returns the id being replied to and closes the reply bar.
   function takeReply() {
@@ -402,6 +396,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
         onVideoCall={() => startCall('video')}
         onAddMember={() => setShowAddMember(true)}
         onShowMembers={() => setShowMembers(true)}
+        onShowEncryption={() => setShowSafety(true)}
       />
 
       <PinnedBar
@@ -440,6 +435,12 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
             </div>
           ) : (
             <>
+              <EncryptionNotice
+                conversation={conversation}
+                contactEmail={conversation?.is_group ? null : contactEmail}
+                contactName={contactName}
+                onVerify={() => setShowSafety(true)}
+              />
               {hasOlder && (
                 <div className="flex justify-center my-2">
                   <button
@@ -543,6 +544,15 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
             window.dispatchEvent(new Event('velochat:conversations-changed'));
             onBack?.();
           }}
+        />
+      )}
+
+      {showSafety && (
+        <SafetyNumberDialog
+          conversation={conversation}
+          contactEmail={conversation?.is_group ? null : contactEmail}
+          contactName={contactName}
+          onClose={() => setShowSafety(false)}
         />
       )}
 

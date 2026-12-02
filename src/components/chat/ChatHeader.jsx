@@ -1,4 +1,4 @@
-import { ArrowLeft, Phone, MoreVertical, Video, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, Phone, MoreVertical, Video, UserPlus, Users, Lock } from 'lucide-react';
 import { useState } from 'react';
 import { MediaImg } from '@/lib/media';
 
@@ -19,7 +19,7 @@ function getInitials(name) {
   return name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
 }
 
-export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall, onAddMember, onShowMembers }) {
+export default function ChatHeader({ conversation, currentUserEmail, onBack, onVoiceCall, onVideoCall, onAddMember, onShowMembers, onShowEncryption }) {
   const isGroup = conversation?.is_group;
   const otherName = isGroup
     ? (conversation.group_name || 'Group')
@@ -81,11 +81,20 @@ export default function ChatHeader({ conversation, currentUserEmail, onBack, onV
           >
             <MoreVertical className="w-5 h-5 text-muted-foreground" />
           </button>
-          {menuOpen && isGroup && (
+          {menuOpen && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
               <div className="absolute right-0 top-full mt-1 z-50 min-w-40 rounded-lg border border-border bg-card shadow-lg py-1">
-                {onShowMembers && (
+                {onShowEncryption && (
+                  <button
+                    onClick={() => { setMenuOpen(false); onShowEncryption(); }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-secondary"
+                  >
+                    <Lock className="w-4 h-4" />
+                    Encryption
+                  </button>
+                )}
+                {isGroup && onShowMembers && (
                   <button
                     onClick={() => { setMenuOpen(false); onShowMembers(); }}
                     className="w-full flex items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-secondary"
