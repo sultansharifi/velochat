@@ -77,7 +77,7 @@ fake control is removed instead of implemented.
 | Feature | v1 | v2 | Source | Tests |
 |---|---|---|---|---|
 | Send/receive text 1:1 | 1 | 4 | `ChatWindow.jsx`; v2 `delivery_api.rs` | v1 smoke (needs creds); v2 `cargo test`, spike `signal_1to1.rs` |
-| Send/receive in groups | 1 | 4 (client core done, no UI yet) | v1 same; v2 `mls_api.rs`, `delivery.rs` group, `client-core/src/group.rs` | v2 `server_groups.rs`, client-core `groups.rs` g01 |
+| Send/receive in groups | 1 | 4 (core + Flutter UI; not yet on a real phone) | v1 same; v2 `mls_api.rs`, `delivery.rs` group, `client-core/src/group.rs` | v2 `server_groups.rs`, client-core `groups.rs` g01 |
 | Reply to messages | 2 (PR #60 merged, needs owner SQL) | 6 | PR #60 | PR #60 `message-status.test.mjs` |
 | Quoted / selected-text quotes | 6 | 6 | | |
 | Forward / forward to many | 6 | 6 | | |
@@ -129,8 +129,8 @@ fake control is removed instead of implemented.
 
 | Feature | v1 | v2 | Source | Tests |
 |---|---|---|---|---|
-| Create group | 1 | 4 (client core, no UI yet) | `NewGroupDialog.jsx`; v2 `POST /v1/groups`, `Core::create_group` | RLS audit, v2 tests, client-core g01 |
-| Group info page / member list | 2 (PR #61 merged) | 6 | | |
+| Create group | 1 | 4 (core + Flutter UI) | `NewGroupDialog.jsx`; v2 `POST /v1/groups`, `Core::create_group` | RLS audit, v2 tests, client-core g01 |
+| Group info page / member list | 2 (PR #61 merged) | 4 (Flutter `GroupInfoScreen`: rename, add, remove) | `v2/app/lib/src/screens/group.dart` | Linux integration (bridge checks only) |
 | Add member | 1 (PR #59, admin RPC) | 4 (MLS commit, `Core::add_group_members`) | `20261201190000_group_add_member.sql` | RLS audit results 2026-12-01; client-core g01 |
 | Remove member / leave | 2 (PR #61 merged) | 4 (remove done in core; leave not yet) | `Core::remove_group_member` | spike `mls_groups.rs`; client-core g01 (removed member gets nothing, cannot send) |
 | Ownership transfer / multiple admins / granular permissions | 6 | 6 | single `group_admin_email` | |

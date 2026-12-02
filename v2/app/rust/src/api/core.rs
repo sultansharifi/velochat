@@ -47,10 +47,11 @@ pub struct AccountInfo {
 
 #[derive(Debug, Clone)]
 pub struct ConversationItem {
-    /// The other person's account id.
+    /// The other person's account id, or the group id.
     pub id: String,
-    /// Username, if this device looked it up.
+    /// Username if this device looked it up, or the group name.
     pub name: Option<String>,
+    pub is_group: bool,
     pub last_at: i64,
     /// request, accepted or blocked.
     pub state: String,
@@ -69,6 +70,8 @@ pub struct MessageItem {
     /// 32 hex chars.
     pub id: String,
     pub from_me: bool,
+    /// Sender's account id (shown in groups).
+    pub sender: Option<String>,
     pub sent_at: i64,
     pub received_at: i64,
     pub text: String,
@@ -76,6 +79,23 @@ pub struct MessageItem {
     pub edited: bool,
     pub deleted: bool,
     pub reactions: Vec<Reaction>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupMember {
+    pub account: String,
+    /// Username, if this device knows it.
+    pub name: Option<String>,
+    pub is_me: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupInfo {
+    pub id: String,
+    pub name: String,
+    pub members: Vec<GroupMember>,
+    /// False once you were removed from the group.
+    pub active: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -206,10 +226,19 @@ pub async fn find_user(username: String) -> R<Option<String>> {
     .await
 }
 
+/// Conversations and groups, most recent first. Groups without messages
+/// yet come last.
 pub async fn conversations(limit: u32) -> R<Vec<ConversationItem>> {
     run(move |s| async move {
         read(&s, |c| {
-            c.conversations(limit)?
+            let label = |id| -> Result<(Option<String>, bool), velochat_client_core::Error> {
+                Ok(match c.group(id)? {
+                    Some(g) => ((!g.name.is_empty()).then_some(g.name), true),
+                    None => (c.contact_name(id)?, false),
+                })
+            };
+            let mut out = c
+                .conversations(limit)?
                 .into_iter()
                 .map(|(id, last_at, st)| {
                     let preview = c.messages(id, None, 1)?.into_iter().next().map(|m| {
@@ -219,17 +248,114 @@ pub async fn conversations(limit: u32) -> R<Vec<ConversationItem>> {
                             m.text
                         }
                     });
+                    let (name, is_group) = label(id)?;
                     Ok(ConversationItem {
                         id: id.to_string(),
-                        name: c.contact_name(id)?,
+                        name,
+                        is_group,
                         last_at,
                         state: state_name(st),
                         preview,
                     })
                 })
                 .collect::<Result<Vec<_>, velochat_client_core::Error>>()
-                .map_err(AppError::from)
+                .map_err(AppError::from)?;
+            for g in c.groups()? {
+                let id = g.id.to_string();
+                if out.iter().any(|x| x.id == id) {
+                    continue;
+                }
+                out.push(ConversationItem {
+                    id,
+                    name: (!g.name.is_empty()).then_some(g.name),
+                    is_group: true,
+                    last_at: 0,
+                    state: state_name(c.conversation_state(g.id)?),
+                    preview: None,
+                });
+            }
+            Ok(out)
         })
+    })
+    .await
+}
+
+/// Create a group with these member accounts (ids from `find_user`).
+pub async fn create_group(name: String, members: Vec<String>) -> R<String> {
+    let members = members.iter().map(|m| uuid(m)).collect::<R<Vec<_>>>()?;
+    run(move |s| async move {
+        with_core(&s, |mut c| async move {
+            let r = c.create_group(&name, &members).await;
+            (c, r.map(|id| id.to_string()).map_err(AppError::from))
+        })
+        .await
+    })
+    .await
+}
+
+pub async fn group_info(id: String) -> R<Option<GroupInfo>> {
+    let id = uuid(&id)?;
+    run(move |s| async move {
+        read(&s, |c| {
+            let Some(g) = c.group(id)? else {
+                return Ok(None);
+            };
+            let members = g
+                .members
+                .iter()
+                .map(|a| {
+                    Ok(GroupMember {
+                        account: a.to_string(),
+                        name: c.contact_name(*a)?,
+                        is_me: *a == c.account(),
+                    })
+                })
+                .collect::<R<Vec<_>>>()?;
+            Ok(Some(GroupInfo {
+                id: g.id.to_string(),
+                name: g.name,
+                members,
+                active: g.active,
+            }))
+        })
+    })
+    .await
+}
+
+pub async fn add_group_members(id: String, members: Vec<String>) -> R<()> {
+    let id = uuid(&id)?;
+    let members = members.iter().map(|m| uuid(m)).collect::<R<Vec<_>>>()?;
+    run(move |s| async move {
+        with_core(&s, |mut c| async move {
+            let r = c.add_group_members(id, &members).await;
+            (c, r.map_err(AppError::from))
+        })
+        .await
+    })
+    .await
+}
+
+pub async fn remove_group_member(id: String, account: String) -> R<()> {
+    let id = uuid(&id)?;
+    let account = uuid(&account)?;
+    run(move |s| async move {
+        with_core(&s, |mut c| async move {
+            let r = c.remove_group_member(id, account).await;
+            (c, r.map_err(AppError::from))
+        })
+        .await
+    })
+    .await
+}
+
+pub async fn rename_group(id: String, name: String) -> R<()> {
+    let id = uuid(&id)?;
+    run(move |s| async move {
+        with_core(&s, |mut c| async move {
+            let r = c.rename_group(id, &name).await;
+            (c, r.map_err(AppError::from))
+        })
+        .await
     })
     .await
 }

@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `new`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// A fresh random 32-byte key for the local database. The app saves it in
 /// the platform keystore (Android Keystore / Keychain / libsecret).
@@ -61,8 +61,35 @@ Future<void> cancelEnrolment() =>
 Future<String?> findUser({required String username}) =>
     RustLib.instance.api.crateApiCoreFindUser(username: username);
 
+/// Conversations and groups, most recent first. Groups without messages
+/// yet come last.
 Future<List<ConversationItem>> conversations({required int limit}) =>
     RustLib.instance.api.crateApiCoreConversations(limit: limit);
+
+/// Create a group with these member accounts (ids from `find_user`).
+Future<String> createGroup({
+  required String name,
+  required List<String> members,
+}) =>
+    RustLib.instance.api.crateApiCoreCreateGroup(name: name, members: members);
+
+Future<GroupInfo?> groupInfo({required String id}) =>
+    RustLib.instance.api.crateApiCoreGroupInfo(id: id);
+
+Future<void> addGroupMembers({
+  required String id,
+  required List<String> members,
+}) =>
+    RustLib.instance.api.crateApiCoreAddGroupMembers(id: id, members: members);
+
+Future<void> removeGroupMember({required String id, required String account}) =>
+    RustLib.instance.api.crateApiCoreRemoveGroupMember(
+      id: id,
+      account: account,
+    );
+
+Future<void> renameGroup({required String id, required String name}) =>
+    RustLib.instance.api.crateApiCoreRenameGroup(id: id, name: name);
 
 /// Messages, newest first. Pass the last item's `sent_at` and `id` to page.
 Future<List<MessageItem>> messages({
@@ -190,11 +217,12 @@ class AppError implements FrbException {
 }
 
 class ConversationItem {
-  /// The other person's account id.
+  /// The other person's account id, or the group id.
   final String id;
 
-  /// Username, if this device looked it up.
+  /// Username if this device looked it up, or the group name.
   final String? name;
+  final bool isGroup;
   final PlatformInt64 lastAt;
 
   /// request, accepted or blocked.
@@ -206,6 +234,7 @@ class ConversationItem {
   const ConversationItem({
     required this.id,
     this.name,
+    required this.isGroup,
     required this.lastAt,
     required this.state,
     this.preview,
@@ -215,6 +244,7 @@ class ConversationItem {
   int get hashCode =>
       id.hashCode ^
       name.hashCode ^
+      isGroup.hashCode ^
       lastAt.hashCode ^
       state.hashCode ^
       preview.hashCode;
@@ -226,15 +256,71 @@ class ConversationItem {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
+          isGroup == other.isGroup &&
           lastAt == other.lastAt &&
           state == other.state &&
           preview == other.preview;
+}
+
+class GroupInfo {
+  final String id;
+  final String name;
+  final List<GroupMember> members;
+
+  /// False once you were removed from the group.
+  final bool active;
+
+  const GroupInfo({
+    required this.id,
+    required this.name,
+    required this.members,
+    required this.active,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ members.hashCode ^ active.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GroupInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          members == other.members &&
+          active == other.active;
+}
+
+class GroupMember {
+  final String account;
+
+  /// Username, if this device knows it.
+  final String? name;
+  final bool isMe;
+
+  const GroupMember({required this.account, this.name, required this.isMe});
+
+  @override
+  int get hashCode => account.hashCode ^ name.hashCode ^ isMe.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GroupMember &&
+          runtimeType == other.runtimeType &&
+          account == other.account &&
+          name == other.name &&
+          isMe == other.isMe;
 }
 
 class MessageItem {
   /// 32 hex chars.
   final String id;
   final bool fromMe;
+
+  /// Sender's account id (shown in groups).
+  final String? sender;
   final PlatformInt64 sentAt;
   final PlatformInt64 receivedAt;
   final String text;
@@ -246,6 +332,7 @@ class MessageItem {
   const MessageItem({
     required this.id,
     required this.fromMe,
+    this.sender,
     required this.sentAt,
     required this.receivedAt,
     required this.text,
@@ -259,6 +346,7 @@ class MessageItem {
   int get hashCode =>
       id.hashCode ^
       fromMe.hashCode ^
+      sender.hashCode ^
       sentAt.hashCode ^
       receivedAt.hashCode ^
       text.hashCode ^
@@ -274,6 +362,7 @@ class MessageItem {
           runtimeType == other.runtimeType &&
           id == other.id &&
           fromMe == other.fromMe &&
+          sender == other.sender &&
           sentAt == other.sentAt &&
           receivedAt == other.receivedAt &&
           text == other.text &&

@@ -3,16 +3,53 @@ import 'package:material_ui/material_ui.dart';
 import '../model.dart';
 import '../rust/api/core.dart' as core;
 import 'chat.dart';
+import 'group.dart';
 import 'settings.dart';
 
 class ChatsScreen extends StatelessWidget {
   const ChatsScreen({super.key, required this.model});
   final AppModel model;
 
+  Future<void> _start(BuildContext context) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: const Text('New chat'),
+              onTap: () => Navigator.pop(context, 'chat'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.group_outlined),
+              title: const Text('New group'),
+              onTap: () => Navigator.pop(context, 'group'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    if (choice == 'chat') {
+      await _newChat(context);
+    } else if (choice == 'group') {
+      await _newGroup(context);
+    }
+  }
+
+  Future<void> _newGroup(BuildContext context) async {
+    final id = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => NewGroupScreen(model: model)),
+    );
+    if (id != null && context.mounted) _open(context, id, null);
+  }
+
   Future<void> _newChat(BuildContext context) async {
     final name = await showDialog<String>(
       context: context,
-      builder: (_) => const _UsernameDialog(),
+      builder: (_) => const UsernameDialog(title: 'New chat', action: 'Find'),
     );
     if (name == null || !context.mounted) return;
     try {
@@ -33,9 +70,11 @@ class ChatsScreen extends StatelessWidget {
   }
 
   void _open(BuildContext context, String id, String? name) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => ChatScreen(model: model, peer: id, name: name),
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatScreen(model: model, peer: id, name: name),
+      ),
+    );
   }
 
   @override
@@ -47,15 +86,17 @@ class ChatsScreen extends StatelessWidget {
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => SettingsScreen(model: model),
-            )),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsScreen(model: model),
+              ),
+            ),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        tooltip: 'New chat',
-        onPressed: () => _newChat(context),
+        tooltip: 'New chat or group',
+        onPressed: () => _start(context),
         child: const Icon(Icons.edit_outlined),
       ),
       body: ListenableBuilder(
@@ -68,8 +109,10 @@ class ChatsScreen extends StatelessWidget {
             return const Center(
               child: Padding(
                 padding: EdgeInsets.all(32),
-                child: Text('No chats yet. Start one with the pencil button '
-                    'and a username.'),
+                child: Text(
+                  'No chats yet. Start one with the pencil button '
+                  'and a username.',
+                ),
               ),
             );
           }
@@ -79,20 +122,28 @@ class ChatsScreen extends StatelessWidget {
               itemCount: list.length,
               itemBuilder: (context, i) {
                 final c = list[i];
-                final title = c.name ?? 'Unknown (${c.id.substring(0, 8)})';
+                final title =
+                    c.name ??
+                    (c.isGroup ? 'Group' : 'Unknown (${c.id.substring(0, 8)})');
                 return ListTile(
-                  leading: CircleAvatar(child: Text(title[0].toUpperCase())),
+                  leading: CircleAvatar(
+                    child: c.isGroup
+                        ? const Icon(Icons.group_outlined)
+                        : Text(title[0].toUpperCase()),
+                  ),
                   title: Text(title),
                   subtitle: Text(
                     c.state == 'request'
-                        ? 'Message request'
+                        ? (c.isGroup ? 'Group invitation' : 'Message request')
                         : (c.preview?.isEmpty ?? true)
-                            ? ''
-                            : c.preview!,
+                        ? ''
+                        : c.preview!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  trailing: Text(_time(c.lastAt.toInt())),
+                  trailing: c.lastAt == 0
+                      ? null
+                      : Text(_time(c.lastAt.toInt())),
                   onTap: () => _open(context, c.id, c.name),
                 );
               },
@@ -115,41 +166,4 @@ String _time(int ms) {
     return '${two(t.hour)}:${two(t.minute)}';
   }
   return '${t.year}-${two(t.month)}-${two(t.day)}';
-}
-
-class _UsernameDialog extends StatefulWidget {
-  const _UsernameDialog();
-
-  @override
-  State<_UsernameDialog> createState() => _UsernameDialogState();
-}
-
-class _UsernameDialogState extends State<_UsernameDialog> {
-  final _c = TextEditingController();
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('New chat'),
-      content: TextField(
-        controller: _c,
-        autofocus: true,
-        autocorrect: false,
-        decoration: const InputDecoration(
-          labelText: 'Exact username',
-          helperText: 'Lookups are limited per hour.',
-        ),
-        onSubmitted: (v) => Navigator.pop(context, v.trim().toLowerCase()),
-      ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel')),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _c.text.trim().toLowerCase()),
-          child: const Text('Find'),
-        ),
-      ],
-    );
-  }
 }

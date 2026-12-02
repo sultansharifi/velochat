@@ -37,4 +37,23 @@ void main() {
       throwsA(isA<core.AppError>().having((e) => e.code, 'code', 'no_account')),
     );
   });
+
+  test('core: group calls validate ids and need an account', () async {
+    final invalid =
+        throwsA(isA<core.AppError>().having((e) => e.code, 'code', 'invalid'));
+    final noAccount = throwsA(
+        isA<core.AppError>().having((e) => e.code, 'code', 'no_account'));
+    await expectLater(core.groupInfo(id: 'x'), invalid);
+    await expectLater(
+        core.createGroup(name: 'g', members: ['not-a-uuid']), invalid);
+    await expectLater(
+      core.createGroup(
+          name: 'g', members: ['00000000-0000-4000-8000-000000000001']),
+      noAccount,
+    );
+    await expectLater(
+      core.groupInfo(id: '00000000-0000-4000-8000-000000000002'),
+      noAccount,
+    );
+  });
 }
