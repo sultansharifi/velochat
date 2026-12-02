@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "org.velochat.velochat"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 and androidx.core 1.19 need API 37 to
+    // compile against (runtime behaviour follows targetSdk, not this).
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
