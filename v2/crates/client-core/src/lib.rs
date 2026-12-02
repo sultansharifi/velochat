@@ -35,6 +35,10 @@ use zeroize::Zeroizing;
 
 pub mod event;
 use event::{Event, Kind, MessageId, StoredBody};
+mod group;
+pub use group::{GroupView, MAX_GROUP_MEMBERS, MLS_BATCH, MLS_LOW, VOUCH_CONTEXT};
+use openmls_rust_crypto::OpenMlsRustCrypto;
+use openmls_traits::OpenMlsProvider as _;
 
 /// One-time prekeys kept on the server; refilled below [`PREKEY_LOW`].
 pub const PREKEY_BATCH: u32 = 50;
@@ -129,6 +133,10 @@ pub enum Update {
         conversation: Uuid,
         id: MessageId,
     },
+    /// A group was joined, renamed or its members changed.
+    Group {
+        conversation: Uuid,
+    },
     /// An envelope that could not be decrypted or parsed; it was dropped.
     Undecryptable,
 }
@@ -149,6 +157,11 @@ pub struct Core {
     device: Uuid,
     trust_root: PublicKey,
     cert: Option<SenderCertificate>,
+    /// OpenMLS state, loaded from and saved to the encrypted store.
+    mls: OpenMlsRustCrypto,
+    /// Updates from a receive done inside a send (group catch-up), handed
+    /// out by the next `receive`.
+    missed: Vec<Update>,
 }
 
 impl std::fmt::Debug for Core {
@@ -286,9 +299,12 @@ impl Enrolment {
             device: signed.device_id,
             trust_root: self.trust_root,
             cert: None,
+            mls: OpenMlsRustCrypto::default(),
+            missed: Vec::new(),
         };
         core.save_session().await?;
         core.publish_prekeys(true).await?;
+        core.publish_mls().await?;
         Ok(core)
     }
 }
@@ -357,6 +373,8 @@ impl Core {
         client
             .restore(net::Session::new(access, refresh), &seed)
             .await;
+        let mls = OpenMlsRustCrypto::default();
+        store.load_mls(mls.storage())?;
         Ok(Self {
             store,
             net: client,
@@ -364,6 +382,8 @@ impl Core {
             device,
             trust_root,
             cert: None,
+            mls,
+            missed: Vec::new(),
         })
     }
 
@@ -694,6 +714,12 @@ impl Core {
     }
 
     async fn send_inner(&mut self, to: Uuid, kind: Kind, check: bool) -> Result<MessageId> {
+        if self.is_group(to)? {
+            if self.store.conversation_state(to.as_bytes())? == ConversationState::Blocked {
+                return Err(Error::Invalid("conversation is blocked"));
+            }
+            return self.send_group_event(to, kind, check).await;
+        }
         if to == self.account {
             return Err(Error::Invalid("sending to your own account"));
         }
@@ -806,7 +832,7 @@ impl Core {
 
     fn check_own_target(&self, conv: Uuid, ev: &Event, me: &str) -> Result<()> {
         let target = match &ev.kind {
-            Kind::Text { .. } => return Ok(()),
+            Kind::Text { .. } | Kind::GroupInfo { .. } => return Ok(()),
             Kind::Edit { target, .. } | Kind::Delete { target } | Kind::Reaction { target, .. } => {
                 target
             }
@@ -832,6 +858,12 @@ impl Core {
     /// acknowledge it. Envelopes are acknowledged only after they are stored
     /// (or found permanently undecryptable), so a crash never loses a message.
     pub async fn receive(&mut self) -> Result<Vec<Update>> {
+        let mut updates = std::mem::take(&mut self.missed);
+        updates.extend(self.receive_inner().await?);
+        Ok(updates)
+    }
+
+    async fn receive_inner(&mut self) -> Result<Vec<Update>> {
         let local = self.local_address().await?;
         let mut updates = Vec::new();
         loop {
@@ -843,6 +875,11 @@ impl Core {
             let full = batch.len() >= 100;
             let mut done = Vec::with_capacity(batch.len());
             for env in batch {
+                if group::is_mls(&env.payload) {
+                    updates.extend(self.receive_mls(&env.payload, env.received_at)?);
+                    done.push(env.id);
+                    continue;
+                }
                 let res = sealed_sender_decrypt(
                     &env.payload,
                     &self.trust_root,
@@ -879,6 +916,7 @@ impl Core {
             }
         }
         self.refill_prekeys().await?;
+        self.refill_key_packages().await?;
         Ok(updates)
     }
 
@@ -933,6 +971,8 @@ impl Core {
                     }
                 })
             }
+            // Only meaningful inside a group; see `group::process`.
+            Kind::GroupInfo { .. } => Ok(None),
         }
     }
 
