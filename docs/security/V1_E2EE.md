@@ -84,3 +84,16 @@ nothing is home-made. Code: `src/lib/e2ee/envelope.js` (pure crypto) and
   refused (E01), readable preview refused (E02), directory not writable and
   other users' devices not revocable (E03), device limit (E04), legitimate
   flows (P01–P03, P10, P13). Results: `RESULTS-2026-12-02-v1-e2ee.txt`.
+
+## One-day media (added 2026-12-02)
+
+Photos, videos and voice messages sent in chats are uploaded as
+`<user-id>/t-<uuid>.bin`. From 24 hours after upload the storage rule
+(`20261202030000_media_expiry.sql`) lets only the uploader read the file, so
+recipients cannot open it any more, and the chat shows "expired after 24
+hours". The uploader's app deletes its own expired `t-` files from storage on
+start and every hour (`src/lib/mediaExpiry.js`); Supabase does not allow
+deleting storage files from SQL, so a file whose sender never opens the app
+again stays in storage (unreadable to others) until they do. Text messages,
+profile and group photos, and stories are not affected. To keep photos, remove
+`'image'` from `EXPIRING_KINDS`.

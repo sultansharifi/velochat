@@ -9,7 +9,7 @@
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p ./jsconfig.json",
-    "test:unit": "node --test scripts/ice-policy.test.mjs scripts/message-status.test.mjs scripts/message-paging.test.mjs scripts/e2ee.test.mjs",
+    "test:unit": "node --test scripts/ice-policy.test.mjs scripts/message-status.test.mjs scripts/message-paging.test.mjs scripts/e2ee.test.mjs scripts/media-expiry.test.mjs",
     "test:e2ee-browser": "node scripts/e2ee-browser/run.mjs",
     "test:smoke": "node scripts/smoke-test.mjs",
     "preview": "vite preview"

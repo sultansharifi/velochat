@@ -22,6 +22,7 @@ const url = 'http://localhost:5199/';
 // ---- fake server state -----------------------------------------------------
 const devices = []; // { id, user_id, email, public_key, revoked_at }
 const objects = new Map(); // path -> base64
+const objectTimes = new Map(); // path -> created_at ISO
 const log = [];
 function backend(op, a) {
   log.push(op);
@@ -47,7 +48,18 @@ function backend(op, a) {
   if (op === 'upload') {
     assert.equal(a.contentType, 'application/octet-stream');
     objects.set(a.path, a.data);
+    objectTimes.set(a.path, new Date().toISOString());
     return { data: { path: a.path }, error: null };
+  }
+  if (op === 'list') {
+    const rows = [...objects.keys()]
+      .filter((p) => p.startsWith(`${a.folder}/`) && p.slice(a.folder.length + 1).includes(a.opts?.search || ''))
+      .map((p) => ({ name: p.slice(a.folder.length + 1), created_at: objectTimes.get(p) }));
+    return { data: rows, error: null };
+  }
+  if (op === 'remove') {
+    a.paths.forEach((p) => { if (p.startsWith(`${a.user.id}/`)) { objects.delete(p); objectTimes.delete(p); } });
+    return { data: a.paths, error: null };
   }
   if (op === 'download') {
     return objects.has(a.path) ? { data: objects.get(a.path), error: null } : { data: null, error: { message: 'not found' } };
@@ -187,6 +199,23 @@ try {
   const grp = await ev(A, (c) => window.e2ee.encryptForConversation(c, { kind: 'text', text: 'x' }).then((r) => r.unreadableBy), { ...conv, is_group: true, participant_emails: ['alice@example.test', 'bob@example.test', 'nokeys@example.test'] });
   assert.deepEqual(grp, ['nokeys@example.test']);
   ok('no silent plaintext fallback when someone has no key');
+
+  // One-day media: temporary uploads are named t-…, and the sender's app
+  // deletes its own ones older than 24 hours.
+  const tmp = await ev(A, async () => {
+    const f = await window.e2ee.encryptAndUpload(new File([new Uint8Array(10)], 'v.webm', { type: 'audio/webm' }), { temporary: true });
+    const g = await window.e2ee.encryptAndUpload(new File([new Uint8Array(10)], 'w.webm', { type: 'audio/webm' }), { temporary: true });
+    return [f.path, g.path];
+  });
+  assert.ok(tmp.every((p) => p.split('/')[1].startsWith('t-')));
+  objectTimes.set(tmp[0], new Date(Date.now() - 25 * 3600_000).toISOString());
+  const bobFile = [...objects.keys()].find((p) => p.startsWith(`${bob.id}/`));
+  const removed = await ev(A, () => window.mediaExpiry.cleanupMyExpiredUploads());
+  assert.equal(removed, 1);
+  assert.ok(!objects.has(tmp[0]) && objects.has(tmp[1]));
+  assert.ok(objects.has(media.file_url) || !media.file_url.includes('/t-'));
+  if (bobFile) assert.ok(objects.has(bobFile));
+  ok("the sender's app deletes only its own temporary files older than a day");
 
   console.log(`\n# pass ${passed}`);
 } finally {

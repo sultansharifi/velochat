@@ -15,6 +15,7 @@ import VoiceRecorder from './VoiceRecorder';
 import { Loader2 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { MissingKeysError } from '@/lib/e2ee';
+import { EXPIRING_KINDS } from '@/lib/mediaExpiry';
 import EncryptionNotice from './EncryptionNotice';
 import SafetyNumberDialog from './SafetyNumberDialog';
 import { PAGE_SIZE, mergePage, olderCursor, toChronological } from '@/lib/messagePaging';
@@ -284,10 +285,11 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
 
   const handleSendMedia = async (file, caption) => {
     const isVideo = file.type.startsWith('video/');
+    const kind = isVideo ? 'video' : 'image';
     try {
-      const encFile = await client.e2ee.encryptAndUpload(file);
+      const encFile = await client.e2ee.encryptAndUpload(file, { temporary: EXPIRING_KINDS.has(kind) });
       addSent(await sendEncrypted(
-        { kind: isVideo ? 'video' : 'image', text: caption || '', file: encFile },
+        { kind, text: caption || '', file: encFile },
         takeReply()
       ));
     } catch (err) {
@@ -299,7 +301,7 @@ export default function ChatWindow({ conversationId, conversation, currentUser, 
 
   const handleSendVoice = async (file, duration) => {
     try {
-      const encFile = await client.e2ee.encryptAndUpload(file);
+      const encFile = await client.e2ee.encryptAndUpload(file, { temporary: EXPIRING_KINDS.has('audio') });
       addSent(await sendEncrypted({ kind: 'audio', text: '', file: encFile, duration }, takeReply()));
     } catch (err) {
       console.error('[chat] voice upload failed', err);

@@ -30,6 +30,8 @@ export const supabase = {
   storage: {
     from: () => ({
       upload: async (path, blob, opts) => call('upload', { path, data: await toB64(blob), contentType: opts?.contentType }),
+      list: (folder, opts) => call('list', { folder, opts }),
+      remove: (paths) => call('remove', { paths }),
       download: async (path) => {
         const r = await call('download', { path });
         if (r.error) return r;
