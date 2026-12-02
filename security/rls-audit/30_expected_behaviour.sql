@@ -285,3 +285,19 @@ set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","e
 select public.revoke_e2ee_device(id) from public.e2ee_devices where email = 'bob@example.test';
 select 'OK P13 bob_active=' || count(*) from public.e2ee_devices where email = 'bob@example.test' and revoked_at is null;
 rollback;
+
+\echo '--- P14 chat media ("t-" files) readable by contacts for 24 hours, then only by the uploader'
+begin;
+reset role;
+insert into storage.objects (bucket_id, name, owner_id, created_at) values
+  ('uploads', '00000000-0000-0000-0000-00000000000a/t-fresh.bin', '00000000-0000-0000-0000-00000000000a', now() - interval '23 hours'),
+  ('uploads', '00000000-0000-0000-0000-00000000000a/t-old.bin', '00000000-0000-0000-0000-00000000000a', now() - interval '25 hours'),
+  ('uploads', '00000000-0000-0000-0000-00000000000a/avatar.jpg', '00000000-0000-0000-0000-00000000000a', now() - interval '30 days');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000b","email":"bob@example.test"}';
+select 'OK P14 contact_sees=' || string_agg(split_part(name, '/', 2), ',' order by name) from storage.objects;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-00000000000a","email":"alice@example.test"}';
+select 'OK P14 uploader_sees=' || string_agg(split_part(name, '/', 2), ',' order by name) from storage.objects;
+delete from storage.objects where name like '%/t-old.bin';
+select 'OK P14 uploader_deleted_old=' || (count(*) = 0) from storage.objects where name like '%/t-old.bin';
+rollback;

@@ -230,14 +230,18 @@ export async function encryptForConversation(conversation, payload) {
   return { id, e2ee, unreadableBy };
 }
 
-/** Encrypt a file on this device, upload only the ciphertext. */
-export async function encryptAndUpload(file) {
+/**
+ * Encrypt a file on this device, upload only the ciphertext.
+ * @param {File|Blob} file
+ * @param {{ temporary?: boolean }} [opts]  temporary files are deleted after one day (src/lib/mediaExpiry.js)
+ */
+export async function encryptAndUpload(file, { temporary = false } = {}) {
   await ready();
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { ciphertext, fileKey } = env.encryptFile(bytes);
   const { data: userData } = await supabase.auth.getUser();
   if (!userData?.user) throw new Error('Not authenticated');
-  const path = `${userData.user.id}/${crypto.randomUUID()}.bin`;
+  const path = `${userData.user.id}/${temporary ? 't-' : ''}${crypto.randomUUID()}.bin`;
   const { error } = await supabase.storage.from('uploads').upload(path, new Blob([asBlobPart(ciphertext)], { type: 'application/octet-stream' }), {
     cacheControl: '3600',
     upsert: false,
